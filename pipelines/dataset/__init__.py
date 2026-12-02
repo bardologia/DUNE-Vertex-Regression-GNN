@@ -1,3 +1,5 @@
+"""Dataset construction, detector layout, normalization, augmentation, splitting, and storage."""
+
 from .augmentation    import Augmentation
 from .detector_layout import ApexModuleLayout, ChannelMapping, CoordinateTransform, RawBinMapping
 from .graph           import ActiveNodeSelector, EdgeFeatures, FeatureLayout, FeatureSchema, Graph, GraphAssembler, NodeFeatures

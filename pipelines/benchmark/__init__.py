@@ -1,3 +1,5 @@
+"""Model-zoo benchmark pipeline package."""
+
 from .pipeline import BenchmarkPipeline
 from .results  import ComparisonReport, TrialCollector
 from .sizing   import MaxBatchProbe, ModelSizer, SizeMatchResult

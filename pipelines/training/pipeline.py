@@ -1,25 +1,70 @@
+"""End-to-end single-run GNN training pipeline."""
+
 from __future__ import annotations
 
 import copy
+from collections.abc import Collection, Mapping
+from dataclasses     import dataclass
+from pathlib         import Path
+from typing          import Any
 
-from configuration.shared           import IoNames
-from models                         import get_model
-from tools.runtime.reproducibility  import Reproducibility
+import torch
+from torch.utils.data     import Dataset
+from torch_geometric.data import Data
+
+from configuration.entry           import TrainEntryConfig
+from configuration.shared          import IoNames
+from models                        import get_model
+from tools.monitoring.logger       import Logger
+from tools.runtime.reproducibility import Reproducibility
+
 from pipelines.dataset.pipeline     import DatasetPipeline
+from pipelines.inference            import InferencePipeline
 from pipelines.shared.overfit_check import OverfitCheck
 from pipelines.shared.run_metadata  import LightweightRunContext, TrainingRunMetadata
+from pipelines.training.trainer     import OptimizerOverrideApplier, Trainer
 
-from pipelines.training.trainer import OptimizerOverrideApplier, Trainer
+
+@dataclass(frozen=True)
+class _TrainingSplitKeys:
+    """Dictionary keys shared across dataset preparation, model overrides, and summaries."""
+
+    train_split       : str = "train"
+    input_dim_key     : str = "input_dim"
+    edge_dim_key      : str = "edge_dim"
+    run_directory_key : str = "run_directory"
 
 
 class TrainingPipeline:
-    def __init__(self, entry_config, logger=None, explicit_paths=None):
+    """Orchestrates dataset loading, model construction, overfit gating, training, and inference.
+
+    Attributes:
+        entry           : Entry configuration specifying model, dataset, and training settings.
+        training_config : Training hyperparameter block extracted from ``entry``.
+        external_logger : Optional caller-provided logger overriding run-local file logging.
+        explicit_paths  : Dotted config paths explicitly passed on the CLI.
+    """
+
+    def __init__(
+        self,
+        entry_config   : TrainEntryConfig,
+        logger         : Logger | None          = None,
+        explicit_paths : Collection[str] | None = None,
+    ) -> None:
+        """Store entry configuration, optional logger, and explicit CLI override paths.
+
+        Args:
+            entry_config   : Resolved training entry configuration.
+            logger         : Optional external logger; defaults to the run directory logger.
+            explicit_paths : Dotted CLI override paths preserved over model defaults.
+        """
         self.entry           = entry_config
         self.training_config = entry_config.training
         self.external_logger = logger
         self.explicit_paths  = explicit_paths
 
-    def _prepare_run(self):
+    def _prepare_run(self) -> None:
+        """Seed RNGs, create run directories and metadata handles, and log run settings."""
         Reproducibility.seed_everything(self.entry.seed)
 
         self.run_metadata = TrainingRunMetadata(
@@ -40,7 +85,8 @@ class TrainingPipeline:
             "Infer after" : self.entry.infer_after,
         })
 
-    def _prepare_data(self):
+    def _prepare_data(self) -> None:
+        """Build train/val/test graph datasets, normalization stats, and PyG DataLoaders."""
         self.dataset_pipeline     = DatasetPipeline(self.entry.dataset, self.logger)
         self.datasets, self.stats = self.dataset_pipeline.run()
 
@@ -59,21 +105,22 @@ class TrainingPipeline:
             "Prefetch factor" : loop.prefetch_factor,
         })
 
-    def _build_model(self):
-        self.entry.model_overrides = self.dataset_pipeline.resolve_model_overrides(self.entry.model_name, self.entry.model_overrides, self.datasets["train"])
-
+    def _build_model(self) -> None:
+        """Resolve feature dimensions and construct the target GNN architecture."""
+        self.entry.model_overrides    = self.dataset_pipeline.resolve_model_overrides(self.entry.model_name, self.entry.model_overrides, self.datasets[_TrainingSplitKeys.train_split])
         self.model, self.model_config = get_model(self.entry.model_name, **self.entry.model_overrides)
 
         total_params = sum(p.numel() for p in self.model.parameters())
         self.logger.section("[Model Architecture]")
         self.logger.kv_table({
             "Architecture" : self.entry.model_name,
-            "Input dim"    : self.entry.model_overrides["input_dim"],
-            "Edge dim"     : self.entry.model_overrides["edge_dim"],
+            "Input dim"    : self.entry.model_overrides[_TrainingSplitKeys.input_dim_key],
+            "Edge dim"     : self.entry.model_overrides[_TrainingSplitKeys.edge_dim_key],
             "Parameters"   : f"{total_params:,}",
         })
 
-    def _run_overfit_check(self):
+    def _run_overfit_check(self) -> None:
+        """Execute the optional single-batch overfit sanity check before full training."""
         check = OverfitCheck(self.training_config.overfit_check, self.run_metadata.run_directory, self.run_metadata.metadata_directory, self.logger)
         if not check.enabled:
             return
@@ -88,9 +135,10 @@ class TrainingPipeline:
         gate_context = LightweightRunContext(self.logger, check.work_directory / IoNames.best_model_file)
         gate_trainer = Trainer(gate_model, self.stats, gate_config, gate_context)
 
-        check.run(gate_trainer, self.datasets["train"])
+        check.run(gate_trainer, self.datasets[_TrainingSplitKeys.train_split])
 
-    def _train(self):
+    def _train(self) -> dict[str, Any]:
+        """Apply optimizer overrides, save run metadata, and run the training loop."""
         OptimizerOverrideApplier(self.training_config, self.model_config, self.explicit_paths, self.logger).run()
 
         self.run_metadata.save_store_geometry(self.dataset_pipeline.store_geometry())
@@ -102,23 +150,32 @@ class TrainingPipeline:
         train_loader, val_loader, _ = self.loaders
         return trainer.train(train_loader, val_loader)
 
-    def _infer(self, summary):
-        from pipelines.inference import InferencePipeline
-
+    def _infer(self, summary: Mapping[str, Any]) -> None:
+        """Run post-training inference evaluation against the completed run directory."""
         InferencePipeline(
-            summary["run_directory"],
+            summary[_TrainingSplitKeys.run_directory_key],
             logger     = self.logger,
             device     = self.training_config.loop.device,
             batch_size = self.training_config.loop.batch_size,
         ).run()
 
-    def build_pretrain_trainer(self, work_directory, logger):
+    def build_pretrain_trainer(self, work_directory: Path | str, logger: Logger) -> tuple[Trainer, Dataset[Data], torch.nn.Module]:
+        """Build an isolated probe trainer, training dataset, and model for preflight sizing.
+
+        Args:
+            work_directory : Directory hosting temporary preflight probe checkpoints.
+            logger         : Logger bound to the preflight log file.
+
+        Returns:
+            Tuple of ``(trainer, train_dataset, model)`` configured for probing.
+        """
         Reproducibility.seed_everything(self.entry.seed)
 
         dataset_pipeline = DatasetPipeline(self.entry.dataset, logger)
         datasets, stats  = dataset_pipeline.run()
 
-        overrides           = dataset_pipeline.resolve_model_overrides(self.entry.model_name, self.entry.model_overrides, datasets["train"])
+        train_dataset       = datasets[_TrainingSplitKeys.train_split]
+        overrides           = dataset_pipeline.resolve_model_overrides(self.entry.model_name, self.entry.model_overrides, train_dataset)
         model, model_config = get_model(self.entry.model_name, **overrides)
 
         probe_config                   = copy.deepcopy(self.training_config)
@@ -127,11 +184,16 @@ class TrainingPipeline:
 
         OptimizerOverrideApplier(probe_config, model_config, self.explicit_paths, logger).run()
 
-        trainer = Trainer(model, stats, probe_config, LightweightRunContext(logger, work_directory / IoNames.probe_checkpoint_file))
+        trainer = Trainer(model, stats, probe_config, LightweightRunContext(logger, Path(work_directory) / IoNames.probe_checkpoint_file))
 
-        return trainer, datasets["train"], model
+        return trainer, train_dataset, model
 
-    def run(self):
+    def run(self) -> dict[str, Any]:
+        """Execute all training stages and optionally launch post-training inference.
+
+        Returns:
+            Training summary dictionary returned by ``Trainer.train``.
+        """
         self._prepare_run()
         try:
             self._prepare_data()
@@ -142,4 +204,5 @@ class TrainingPipeline:
                 self._infer(summary)
         finally:
             self.run_metadata.close()
+
         return summary

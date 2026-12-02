@@ -1,3 +1,5 @@
+"""Inference scoring, reporting, plotting, and event export pipelines."""
+
 from .exports  import EventExportPipeline
 from .pipeline import InferencePipeline
 from .report   import AnalysisAnimations, AnalysisPlots, AnalysisReport
