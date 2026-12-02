@@ -6,11 +6,12 @@ import numpy as np
 import pandas as pd
 import pytest
 import torch
-from torch_geometric.data import Data
+from torch_geometric.data   import Batch, Data
+from torch_geometric.loader import DataLoader
 
-from configuration import DatasetConfig
-from tools.monitoring import Logger
+from configuration     import DatasetConfig
 from pipelines.dataset import ParquetDatasetWriter
+from tools.monitoring  import Logger
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -18,32 +19,12 @@ RAW_DATA_DIR = PROJECT_ROOT / "data"
 
 
 class LightDerivedGeometry:
-    """Channel geometry of the channel-defect sweep (variant V1-drop), derived from the 2024 raw table and the light, without the documented module layout.
-
-    The rule of the sweep report (section 2.2): negate y and z on the endcap
-    rows of the raw table, as the June endcap correction did; then every even
-    raw row k keeps the position of row k, every odd row k takes the position
-    of row k + 2, and rows 1, 5759 and 6911, the face totals, are removed.
-
-    Attributes:
-        FACE_TOTAL_ROWS : Raw rows that carry face totals.
-        ENDCAP_ROWS     : Number of raw rows on the endcap faces.
-        kept_rows       : Raw rows kept as channels, in raw order, shape [6909].
-        bins            : Raw bins of the kept rows as int64, shape [6909].
-        positions       : Sensor-frame position of every kept row, shape [6909, 3], in metres.
-    """
-
     FACE_TOTAL_ROWS = (1, 5759, 6911)
     ENDCAP_ROWS     = 1152
 
     def __init__(self, raw_frame: pd.DataFrame) -> None:
-        """Derives the geometry from one raw layout.
-
-        Args:
-            raw_frame : Raw layout with the columns ``bin``, ``x``, ``y`` and ``z``, one row per raw bin in file order.
-        """
-        table      = raw_frame[["x", "y", "z"]].to_numpy(dtype=np.float64).copy()
-        on_endcap  = np.isclose(np.abs(table[:, 2]), np.abs(table[:, 2]).max())
+        table     = raw_frame[["x", "y", "z"]].to_numpy(dtype=np.float64).copy()
+        on_endcap = np.isclose(np.abs(table[:, 2]), np.abs(table[:, 2]).max())
         assert int(on_endcap.sum()) == self.ENDCAP_ROWS
         table[on_endcap, 1:] *= -1.0
 
@@ -57,15 +38,13 @@ class LightDerivedGeometry:
 
 
 @pytest.fixture(scope="session")
-def quiet_logger():
+def quiet_logger() -> Logger:
     return Logger(log_dir="", name="tests", level="ERROR")
 
 
 @pytest.fixture()
-def synthetic_batch():
-    from torch_geometric.loader import DataLoader
-
-    def make_graph(node_count=40, neighbors=4):
+def synthetic_batch() -> Batch:
+    def make_graph(node_count: int = 40, neighbors: int = 4) -> Data:
         node_features = torch.randn(node_count, 17)
         source        = torch.arange(node_count).repeat_interleave(neighbors)
         destination   = torch.randint(0, node_count, (node_count * neighbors,))
@@ -79,8 +58,8 @@ def synthetic_batch():
 
 
 @pytest.fixture(scope="session")
-def sample_csv_dir(tmp_path_factory):
-    directory    = tmp_path_factory.mktemp("raw_csv")
+def sample_csv_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    directory = tmp_path_factory.mktemp("raw_csv")
     available = sorted(glob.glob(str(RAW_DATA_DIR / "*.csv")))
     if not available:
         pytest.skip("No raw CSV data available")
@@ -93,26 +72,26 @@ def sample_csv_dir(tmp_path_factory):
 
 
 @pytest.fixture(scope="session")
-def parquet_store(tmp_path_factory, sample_csv_dir, quiet_logger):
+def parquet_store(tmp_path_factory: pytest.TempPathFactory, sample_csv_dir: Path, quiet_logger: Logger) -> Path:
     output_directory = tmp_path_factory.mktemp("store")
     ParquetDatasetWriter(sample_csv_dir, output_directory, worker_count=4, logger=quiet_logger).run()
     return output_directory / "parquet"
 
 
 @pytest.fixture()
-def raw_frame(sample_csv_dir):
+def raw_frame(sample_csv_dir: Path) -> pd.DataFrame:
     first_file = sorted(sample_csv_dir.glob("*.csv"))[0]
     return pd.read_csv(first_file)[["bin", "x", "y", "z"]]
 
 
 @pytest.fixture()
-def light_derived(raw_frame):
+def light_derived(raw_frame: pd.DataFrame) -> LightDerivedGeometry:
     return LightDerivedGeometry(raw_frame)
 
 
 @pytest.fixture()
-def dataset_config(parquet_store):
-    config = DatasetConfig()
+def dataset_config(parquet_store: Path) -> DatasetConfig:
+    config                        = DatasetConfig()
     config.data.parquet_store_dir = parquet_store
     config.data.stats_sample_size = 32
     return config

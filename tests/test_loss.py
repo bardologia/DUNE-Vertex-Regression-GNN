@@ -1,15 +1,15 @@
 import numpy as np
 import torch
-from torch_geometric.data   import Data
+from torch_geometric.data   import Batch, Data
 from torch_geometric.loader import DataLoader
 
-from configuration import LossConfig
+from configuration                   import LossConfig
 from pipelines.dataset.normalization import FeatureGroupNormalizer, NormalizationStats
-from pipelines.training.trainer import Loss
-from tools.monitoring import Logger
+from pipelines.training.trainer      import Loss
+from tools.monitoring                import Logger
 
 
-def _stats():
+def _stats() -> NormalizationStats:
     generator = np.random.default_rng(0)
     node      = FeatureGroupNormalizer.fit(generator.normal(size=(500, 8)).astype(np.float32))
     edge      = FeatureGroupNormalizer.fit(generator.normal(size=(500, 7)).astype(np.float32))
@@ -18,7 +18,7 @@ def _stats():
     return NormalizationStats(node, edge, graph, target)
 
 
-def _batch(scored=None):
+def _batch(scored: torch.Tensor | None = None) -> Batch:
     graphs = []
     for index in range(3):
         node_count = 20
@@ -32,11 +32,11 @@ def _batch(scored=None):
     return next(iter(DataLoader(graphs, batch_size=3)))
 
 
-def _loss(config):
+def _loss(config: LossConfig) -> Loss:
     return Loss(config, _stats(), Logger(log_dir="", name="loss", level="ERROR"))
 
 
-def test_physics_loss_is_finite_and_differentiable():
+def test_physics_loss_is_finite_and_differentiable() -> None:
     batch       = _batch()
     predictions = torch.randn(3, 3, requires_grad=True)
     config      = LossConfig(euclidean_weight=0.5, light_falloff_weight=0.5)
@@ -49,7 +49,7 @@ def test_physics_loss_is_finite_and_differentiable():
     assert torch.isfinite(predictions.grad).all()
 
 
-def test_data_only_loss_matches_mse():
+def test_data_only_loss_matches_mse() -> None:
     batch       = _batch()
     predictions = torch.randn(3, 3)
     result      = _loss(LossConfig())(predictions, batch)
@@ -57,7 +57,7 @@ def test_data_only_loss_matches_mse():
     assert abs(result["total_loss"].item() - expected.item()) < 1e-5
 
 
-def test_data_loss_averages_only_scored_coordinates():
+def test_data_loss_averages_only_scored_coordinates() -> None:
     scored      = torch.tensor([[1.0, 0.0, 0.0], [0.0, 1.0, 1.0], [1.0, 1.0, 0.0]])
     batch       = _batch(scored)
     predictions = torch.randn(3, 3)

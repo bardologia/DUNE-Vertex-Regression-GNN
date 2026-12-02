@@ -1,43 +1,38 @@
 import json
-import sys
 from pathlib import Path
 
 import numpy as np
 import pytest
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(PROJECT_ROOT / "webui"))
-
-from configuration                               import TrainEntryConfig
-from configuration.benchmark.general             import BenchmarkConfig
-from configuration.explainability                import FeatureImportanceConfig
-from configuration.shared                        import IoNames
-from configuration.sweep                         import EnergyEfficiencySweepConfig
-from tools.monitoring                            import Logger
-from pipelines.benchmark.pipeline                import BenchmarkPipeline
-from pipelines.dataset                           import ParquetEventReader
-from pipelines.explainability                    import FeatureImportancePipeline
-from pipelines.inference                         import InferencePipeline
-from pipelines.sweep                             import EnergyEfficiencySweepPipeline
-from pipelines.inference.exports                 import DatasetExplorerExportPipeline
-from pipelines.shared                            import CacheGeometryStamp, StoreGeometryRecord, TrainingRunMetadata
-from pipelines.training                          import TrainingPipeline
-
-from event_explorer import EventExplorer
-from project_paths  import ProjectPaths
+from configuration                   import DatasetConfig, TrainEntryConfig
+from configuration.benchmark.general import BenchmarkConfig
+from configuration.explainability    import FeatureImportanceConfig
+from configuration.shared            import IoNames
+from configuration.sweep             import EnergyEfficiencySweepConfig
+from pipelines.benchmark.pipeline    import BenchmarkPipeline
+from pipelines.dataset               import ParquetEventReader
+from pipelines.explainability        import FeatureImportancePipeline
+from pipelines.inference             import InferencePipeline
+from pipelines.inference.exports     import DatasetExplorerExportPipeline
+from pipelines.shared                import CacheGeometryStamp, StoreGeometryRecord, TrainingRunMetadata
+from pipelines.sweep                 import EnergyEfficiencySweepPipeline
+from pipelines.training              import TrainingPipeline
+from tools.monitoring                import Logger
+from webui.event_explorer            import EventExplorer
+from webui.project_paths             import ProjectPaths
 
 
 class StubServerLogger:
-    def ok(self, *args, **kwargs):
+    def ok(self, *args: object, **kwargs: object) -> None:
         pass
 
-    def info(self, *args, **kwargs):
+    def info(self, *args: object, **kwargs: object) -> None:
         pass
 
-    def warning(self, *args, **kwargs):
+    def warning(self, *args: object, **kwargs: object) -> None:
         pass
 
-    def error(self, *args, **kwargs):
+    def error(self, *args: object, **kwargs: object) -> None:
         pass
 
 
@@ -46,7 +41,7 @@ OTHER_GEOMETRY = {"geometry_fingerprint": "b" * 64, "channel_count": 6909}
 
 
 @pytest.fixture(scope="module")
-def trained_run(parquet_store, tmp_path_factory):
+def trained_run(parquet_store: Path, tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, TrainEntryConfig]:
     entry                                = TrainEntryConfig()
     entry.model_name                     = "graphsage"
     entry.dataset.data.parquet_store_dir = parquet_store
@@ -62,7 +57,7 @@ def trained_run(parquet_store, tmp_path_factory):
     return Path(summary["run_directory"]), entry
 
 
-def test_record_round_trips_and_refuses_another_geometry(tmp_path):
+def test_record_round_trips_and_refuses_another_geometry(tmp_path: Path) -> None:
     record = StoreGeometryRecord(tmp_path)
     record.save(STORE_GEOMETRY)
 
@@ -72,17 +67,17 @@ def test_record_round_trips_and_refuses_another_geometry(tmp_path):
         record.require(OTHER_GEOMETRY)
 
 
-def test_missing_record_is_refused(tmp_path):
+def test_missing_record_is_refused(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError, match="before the documented channel mapping"):
         StoreGeometryRecord(tmp_path).recorded()
 
 
-def test_missing_directory_is_not_reported_as_an_old_run(tmp_path):
+def test_missing_directory_is_not_reported_as_an_old_run(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError, match="does not exist"):
         StoreGeometryRecord(tmp_path / "absent" / "metadata").recorded()
 
 
-def test_old_runs_are_refused_before_their_logs_are_truncated(tmp_path):
+def test_old_runs_are_refused_before_their_logs_are_truncated(tmp_path: Path) -> None:
     old_run = tmp_path / "edgeconv_old"
     (old_run / "metadata").mkdir(parents=True)
     (old_run / "logs").mkdir()
@@ -103,27 +98,30 @@ def test_old_runs_are_refused_before_their_logs_are_truncated(tmp_path):
     assert all((old_run / "logs" / f"{name}.log").read_text(encoding="utf-8") == "earlier analysis" for name in ("inference", "explain", "sweep"))
 
 
-def test_cache_stamp_refuses_unstamped_and_foreign_caches(tmp_path):
-    stamped  = tmp_path / "stamped.npz"
-    old      = tmp_path / "old.npz"
+def test_cache_stamp_refuses_unstamped_and_foreign_caches(tmp_path: Path) -> None:
+    stamped = tmp_path / "stamped.npz"
+    old     = tmp_path / "old.npz"
     np.savez_compressed(stamped, gt=np.zeros((2, 3)), **CacheGeometryStamp.payload(STORE_GEOMETRY["geometry_fingerprint"]))
     np.savez_compressed(old, gt=np.zeros((2, 3)))
 
-    CacheGeometryStamp.require(np.load(stamped), stamped, STORE_GEOMETRY["geometry_fingerprint"])
-    with pytest.raises(ValueError, match="store geometry"):
-        CacheGeometryStamp.require(np.load(stamped), stamped, OTHER_GEOMETRY["geometry_fingerprint"])
-    with pytest.raises(ValueError, match="before the documented channel mapping"):
-        CacheGeometryStamp.require(np.load(old), old, STORE_GEOMETRY["geometry_fingerprint"])
+    with np.load(stamped) as archive:
+        CacheGeometryStamp.require(archive, stamped, STORE_GEOMETRY["geometry_fingerprint"])
+        with pytest.raises(ValueError, match="store geometry"):
+            CacheGeometryStamp.require(archive, stamped, OTHER_GEOMETRY["geometry_fingerprint"])
+
+    with np.load(old) as archive:
+        with pytest.raises(ValueError, match="before the documented channel mapping"):
+            CacheGeometryStamp.require(archive, old, STORE_GEOMETRY["geometry_fingerprint"])
 
 
-def test_training_records_the_store_geometry(trained_run, parquet_store):
+def test_training_records_the_store_geometry(trained_run: tuple[Path, TrainEntryConfig], parquet_store: Path) -> None:
     run_directory, _ = trained_run
     recorded         = StoreGeometryRecord(run_directory / "metadata").recorded()
 
     assert recorded == {"geometry_fingerprint": ParquetEventReader(parquet_store).load_geometry().geometry_fingerprint, "channel_count": 6909}
 
 
-def test_inference_refuses_a_run_without_record(trained_run, tmp_path):
+def test_inference_refuses_a_run_without_record(trained_run: tuple[Path, TrainEntryConfig], tmp_path: Path) -> None:
     run_directory, _ = trained_run
     old_run          = tmp_path / run_directory.name
     for path in run_directory.rglob("*"):
@@ -136,7 +134,7 @@ def test_inference_refuses_a_run_without_record(trained_run, tmp_path):
         InferencePipeline(old_run, logger=Logger(log_dir="", name="infer", level="ERROR"), device="cpu", splits=("test",), batch_size=8).run()
 
 
-def test_inference_refuses_a_run_of_another_geometry(trained_run):
+def test_inference_refuses_a_run_of_another_geometry(trained_run: tuple[Path, TrainEntryConfig]) -> None:
     run_directory, _ = trained_run
     record           = StoreGeometryRecord(run_directory / "metadata")
     original         = record.recorded()
@@ -149,7 +147,7 @@ def test_inference_refuses_a_run_of_another_geometry(trained_run):
         record.save(original)
 
 
-def test_resumed_training_refuses_a_run_without_record_before_writing(trained_run):
+def test_resumed_training_refuses_a_run_without_record_before_writing(trained_run: tuple[Path, TrainEntryConfig]) -> None:
     run_directory, entry = trained_run
     run_name             = run_directory.name.removeprefix(f"{entry.model_name}_")
     (run_directory / "metadata" / IoNames.store_geometry_file).rename(run_directory / "metadata" / "held.json")
@@ -165,7 +163,7 @@ def test_resumed_training_refuses_a_run_without_record_before_writing(trained_ru
         (run_directory / "metadata" / "held.json").rename(run_directory / "metadata" / IoNames.store_geometry_file)
 
 
-def test_resumed_training_refuses_a_run_of_another_geometry(trained_run):
+def test_resumed_training_refuses_a_run_of_another_geometry(trained_run: tuple[Path, TrainEntryConfig]) -> None:
     run_directory, entry = trained_run
     run_name             = run_directory.name.removeprefix(f"{entry.model_name}_")
 
@@ -180,7 +178,7 @@ def test_resumed_training_refuses_a_run_of_another_geometry(trained_run):
         entry.training.loop.resume = False
 
 
-def test_benchmark_resume_refuses_old_stage_results_before_writing(tmp_path, quiet_logger):
+def test_benchmark_resume_refuses_old_stage_results_before_writing(tmp_path: Path, quiet_logger: Logger) -> None:
     config                          = BenchmarkConfig()
     config.run_name                 = "old"
     config.training.io.log_base_dir = tmp_path
@@ -193,7 +191,7 @@ def test_benchmark_resume_refuses_old_stage_results_before_writing(tmp_path, qui
     assert sorted(path.name for path in pipeline_directory.iterdir()) == ["training_results.json"]
 
 
-def test_benchmark_resume_refuses_stage_results_of_another_geometry(tmp_path, quiet_logger):
+def test_benchmark_resume_refuses_stage_results_of_another_geometry(tmp_path: Path, quiet_logger: Logger) -> None:
     pipeline                    = BenchmarkPipeline(BenchmarkConfig(), logger=quiet_logger)
     pipeline.pipeline_directory = tmp_path
     pipeline.store_geometry     = STORE_GEOMETRY
@@ -207,7 +205,7 @@ def test_benchmark_resume_refuses_stage_results_of_another_geometry(tmp_path, qu
     pipeline._record_store_geometry()
 
 
-def test_dataset_explorer_cache_is_stamped_and_old_caches_are_refused(dataset_config, quiet_logger, tmp_path):
+def test_dataset_explorer_cache_is_stamped_and_old_caches_are_refused(dataset_config: DatasetConfig, quiet_logger: Logger, tmp_path: Path) -> None:
     path        = DatasetExplorerExportPipeline("raw", tmp_path, logger=quiet_logger, dataset_config=dataset_config).run()
     fingerprint = ParquetEventReader(dataset_config.data.parquet_store_dir).load_geometry().geometry_fingerprint
     explorer    = EventExplorer(ProjectPaths(), StubServerLogger())
@@ -215,7 +213,8 @@ def test_dataset_explorer_cache_is_stamped_and_old_caches_are_refused(dataset_co
     data, meta = explorer._read_dataset_cache(path, "raw", fingerprint)
     assert meta["count"] == data["gt"].shape[0]
 
-    archive = dict(np.load(path))
+    with np.load(path) as loaded:
+        archive = dict(loaded)
     archive.pop("geometry_fingerprint")
     old = tmp_path / "old_raw.npz"
     np.savez_compressed(old, **archive)

@@ -1,10 +1,12 @@
-from configuration import TuneEntryConfig
-from tools.monitoring import Logger
+from pathlib import Path
+
+from configuration    import TuneEntryConfig
 from pipelines.tuning import Tuner
+from tools.monitoring import Logger
 
 
-def test_tuner_runs_two_trials(parquet_store, tmp_path):
-    entry = TuneEntryConfig()
+def test_tuner_runs_two_trials(parquet_store: Path, tmp_path: Path) -> None:
+    entry                                = TuneEntryConfig()
     entry.model_name                     = "graphsage"
     entry.dataset.data.parquet_store_dir = parquet_store
     entry.dataset.data.stats_sample_size = 32

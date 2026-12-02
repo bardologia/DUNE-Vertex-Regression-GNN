@@ -1,18 +1,13 @@
-import sys
-from dataclasses import fields, is_dataclass
-from pathlib     import Path
+from collections.abc import Iterator
+from dataclasses     import fields, is_dataclass
 
 import pytest
-
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(PROJECT_ROOT / "webui"))
-
-from launch_layout import LaunchLayout
 
 from configuration.benchmark      import BenchmarkConfig
 from configuration.entry          import BaselineEntryConfig, CrossValidationEntryConfig, DatasetEntryConfig, InferenceEntryConfig, TrainEntryConfig, TuneEntryConfig
 from configuration.explainability import FeatureImportanceConfig
 from configuration.webui.general  import LaunchForms
+from webui.launch_layout          import LaunchLayout
 
 
 ENTRY_CONFIGS = {
@@ -27,7 +22,7 @@ ENTRY_CONFIGS = {
 }
 
 
-def _leaves(node, prefix=""):
+def _leaves(node: object, prefix: str = "") -> Iterator[dict[str, str]]:
     for definition in fields(node):
         value = getattr(node, definition.name)
         path  = prefix + definition.name
@@ -39,7 +34,7 @@ def _leaves(node, prefix=""):
 
 
 @pytest.mark.parametrize("script_key", sorted(ENTRY_CONFIGS))
-def test_layout_claims_every_configuration_field(script_key):
+def test_layout_claims_every_configuration_field(script_key: str) -> None:
     leaves = list(_leaves(ENTRY_CONFIGS[script_key]()))
     layout = LaunchLayout().build(script_key, leaves)
 
@@ -47,11 +42,11 @@ def test_layout_claims_every_configuration_field(script_key):
     assert layout["mode"] in ("single", "sections")
 
 
-def test_every_registered_script_declares_a_layout():
+def test_every_registered_script_declares_a_layout() -> None:
     assert set(dict(LaunchForms.layouts)) == set(ENTRY_CONFIGS)
 
 
-def test_layout_widgets_only_reference_known_paths():
+def test_layout_widgets_only_reference_known_paths() -> None:
     for script_key, config_class in ENTRY_CONFIGS.items():
         leaves = list(_leaves(config_class()))
         layout = LaunchLayout().build(script_key, leaves)
@@ -61,7 +56,7 @@ def test_layout_widgets_only_reference_known_paths():
 
 
 @pytest.mark.parametrize("script_key", sorted(ENTRY_CONFIGS))
-def test_layout_widgets_declare_a_renderable_kind(script_key):
+def test_layout_widgets_declare_a_renderable_kind(script_key: str) -> None:
     layout = LaunchLayout().build(script_key, list(_leaves(ENTRY_CONFIGS[script_key]())))
 
     for path, widget in layout["widgets"].items():
@@ -77,7 +72,7 @@ def test_layout_widgets_declare_a_renderable_kind(script_key):
 
 
 @pytest.mark.parametrize("script_key", sorted(ENTRY_CONFIGS))
-def test_special_panels_declare_a_renderable_panel(script_key):
+def test_special_panels_declare_a_renderable_panel(script_key: str) -> None:
     leaves = list(_leaves(ENTRY_CONFIGS[script_key]()))
     layout = LaunchLayout().build(script_key, leaves)
     known  = {leaf["path"] for leaf in leaves}

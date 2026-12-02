@@ -1,28 +1,25 @@
 import json
-import sys
-from pathlib import Path
+from collections.abc import Mapping
+from pathlib         import Path
 
 import pytest
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(PROJECT_ROOT / "webui"))
-
-from project_paths  import ProjectPaths
-from results_browser import ResultsBrowser
+from webui.project_paths   import ProjectPaths
+from webui.results_browser import ResultsBrowser
 
 
 class StubServerLogger:
-    def info(self, *args, **kwargs):
+    def info(self, *args: object, **kwargs: object) -> None:
         pass
 
-    def warning(self, *args, **kwargs):
+    def warning(self, *args: object, **kwargs: object) -> None:
         pass
 
-    def error(self, *args, **kwargs):
+    def error(self, *args: object, **kwargs: object) -> None:
         pass
 
 
-def _run_directory(runs_dir, name, metrics):
+def _run_directory(runs_dir: Path, name: str, metrics: Mapping[str, object] | None) -> Path:
     directory = runs_dir / name
     (directory / "metadata").mkdir(parents=True)
 
@@ -34,7 +31,7 @@ def _run_directory(runs_dir, name, metrics):
 
 
 @pytest.fixture()
-def browser(tmp_path):
+def browser(tmp_path: Path) -> tuple[ResultsBrowser, Path]:
     runs_dir = tmp_path / "runs"
     runs_dir.mkdir()
 
@@ -44,7 +41,7 @@ def browser(tmp_path):
     return ResultsBrowser(paths, StubServerLogger()), runs_dir
 
 
-def test_run_listing_exposes_per_coordinate_errors(browser):
+def test_run_listing_exposes_per_coordinate_errors(browser: tuple[ResultsBrowser, Path]) -> None:
     results, runs_dir = browser
     _run_directory(runs_dir, "graphsage_case", {
         "unit"   : "m",
@@ -56,13 +53,13 @@ def test_run_listing_exposes_per_coordinate_errors(browser):
 
     run = results.list_runs()["runs"][0]
 
-    assert run["coordinate_errors"]["split"] == "test"
-    assert run["coordinate_errors"]["unit"] == "m"
-    assert run["coordinate_errors"]["values"]["mae"] == {"x": 2.1, "y": 2.0, "z": 3.4}
+    assert run["coordinate_errors"]["split"]          == "test"
+    assert run["coordinate_errors"]["unit"]           == "m"
+    assert run["coordinate_errors"]["values"]["mae"]  == {"x": 2.1, "y": 2.0, "z": 3.4}
     assert run["coordinate_errors"]["values"]["rmse"] == {"x": 2.9, "y": 2.8, "z": 4.5}
 
 
-def test_run_listing_falls_back_to_the_next_split(browser):
+def test_run_listing_falls_back_to_the_next_split(browser: tuple[ResultsBrowser, Path]) -> None:
     results, runs_dir = browser
     _run_directory(runs_dir, "graphsage_val_only", {
         "unit"   : "m",
@@ -71,21 +68,21 @@ def test_run_listing_falls_back_to_the_next_split(browser):
 
     run = results.list_runs()["runs"][0]
 
-    assert run["coordinate_errors"]["split"] == "val"
+    assert run["coordinate_errors"]["split"]             == "val"
     assert run["coordinate_errors"]["values"]["mae"]["z"] == 3.6
 
 
-def test_run_without_metrics_reports_no_coordinate_errors(browser):
+def test_run_without_metrics_reports_no_coordinate_errors(browser: tuple[ResultsBrowser, Path]) -> None:
     results, runs_dir = browser
     _run_directory(runs_dir, "graphsage_untrained", None)
 
     run = results.list_runs()["runs"][0]
 
     assert run["coordinate_errors"] is None
-    assert run["best_metric"] is None
+    assert run["best_metric"]       is None
 
 
-def test_benchmark_sub_runs_are_listed(browser):
+def test_benchmark_sub_runs_are_listed(browser: tuple[ResultsBrowser, Path]) -> None:
     results, runs_dir = browser
     _run_directory(runs_dir, "benchmark_case/training/edgeconv_run", {
         "unit"   : "m",
@@ -94,5 +91,5 @@ def test_benchmark_sub_runs_are_listed(browser):
 
     runs = results.list_runs()["runs"]
 
-    assert [run["name"] for run in runs] == ["benchmark_case/training/edgeconv_run"]
+    assert [run["name"] for run in runs]   == ["benchmark_case/training/edgeconv_run"]
     assert runs[0]["best_metric"]["value"] == 3.7

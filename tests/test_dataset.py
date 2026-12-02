@@ -1,12 +1,15 @@
+from pathlib import Path
+
 import numpy as np
 import pytest
 import torch
 
-from configuration import DatasetConfig
-from pipelines.dataset import DatasetPipeline, FeatureLayout, Graph
+from configuration     import DatasetConfig
+from pipelines.dataset import DatasetPipeline, FeatureLayout, FeatureSchema, Graph, GraphDataset
+from tools.monitoring  import Logger
 
 
-def test_graph_builder_shapes():
+def test_graph_builder_shapes() -> None:
     generator = np.random.default_rng(0)
     positions = generator.normal(size=(30, 3)).astype(np.float32)
     light     = generator.exponential(size=30).astype(np.float32)
@@ -17,7 +20,7 @@ def test_graph_builder_shapes():
     assert graph.graph_attr.shape   == (1, 33)
 
 
-def test_graph_scalars_carry_extensive_quantities():
+def test_graph_scalars_carry_extensive_quantities() -> None:
     positions = np.random.default_rng(3).normal(size=(20, 3)).astype(np.float32)
     light     = np.arange(1, 21, dtype=np.float32)
 
@@ -29,7 +32,7 @@ def test_graph_scalars_carry_extensive_quantities():
     assert np.all(scalars[6:9] >= 0.0)
 
 
-def test_graph_scalars_carry_the_summary_moments():
+def test_graph_scalars_carry_the_summary_moments() -> None:
     positions = np.random.default_rng(7).normal(size=(40, 3)).astype(np.float32)
     light     = np.random.default_rng(8).exponential(size=40).astype(np.float32)
 
@@ -44,28 +47,23 @@ def test_graph_scalars_carry_the_summary_moments():
 
     assert np.allclose(scalars[groups["sharp_centroid"]], sharp_centroid, atol=1e-4)
     assert np.allclose(scalars[groups["axis_spread"]],    spread,         atol=1e-4)
-    assert len(groups["axis_skew"])     == 3
+    assert len(groups["axis_skew"])      == 3
     assert len(groups["light_quantile"]) == 3 * len(config.graph.graph_quantiles)
 
 
-def test_graph_moment_toggles_change_dimensions():
-    from pipelines.dataset import FeatureSchema
-
-    config = DatasetConfig()
+def test_graph_moment_toggles_change_dimensions() -> None:
+    config                             = DatasetConfig()
     config.graph.graph_moment_features = False
     config.graph.graph_quantiles       = ()
 
-    assert FeatureSchema(config).dimensions()[2] == 9
+    assert FeatureSchema(config).dimensions()[2]       == 9
     assert len(FeatureLayout(config).graph_features()) == 9
 
 
-def test_feature_toggles_change_dimensions():
-    from configuration import DatasetConfig as _DatasetConfig
-    from pipelines.dataset import FeatureSchema
+def test_feature_toggles_change_dimensions() -> None:
+    assert FeatureSchema(DatasetConfig()).dimensions() == (17, 23, 33)
 
-    assert FeatureSchema(_DatasetConfig()).dimensions() == (17, 23, 33)
-
-    minimal = _DatasetConfig()
+    minimal                             = DatasetConfig()
     minimal.graph.direction_features    = False
     minimal.graph.inertia_features      = False
     minimal.graph.rank_features         = False
@@ -76,7 +74,7 @@ def test_feature_toggles_change_dimensions():
     assert "graph_attr" not in Graph(minimal).build_from_arrays(np.random.default_rng(4).normal(size=(10, 3)).astype(np.float32), np.arange(1, 11, dtype=np.float32))
 
 
-def test_inertia_eigenvalues_are_not_normalized():
+def test_inertia_eigenvalues_are_not_normalized() -> None:
     positions = np.random.default_rng(5).normal(size=(50, 3)).astype(np.float32) * np.array([4.0, 1.0, 1.0], dtype=np.float32)
     light     = np.ones(50, dtype=np.float32)
 
@@ -87,55 +85,55 @@ def test_inertia_eigenvalues_are_not_normalized():
     assert eigenvalues[0] > eigenvalues[1] >= eigenvalues[2]
 
 
-def test_active_only_prunes_dark_nodes():
-    positions = np.random.default_rng(1).normal(size=(40, 3)).astype(np.float32)
-    light     = np.zeros(40, dtype=np.float32)
+def test_active_only_prunes_dark_nodes() -> None:
+    positions  = np.random.default_rng(1).normal(size=(40, 3)).astype(np.float32)
+    light      = np.zeros(40, dtype=np.float32)
     light[:12] = np.arange(1, 13, dtype=np.float32)
 
-    config        = DatasetConfig()
+    config                   = DatasetConfig()
     config.graph.active_only = True
     config.graph.global_node = False
-    graph         = Graph(config).build_from_arrays(positions, light)
+    graph                    = Graph(config).build_from_arrays(positions, light)
     assert graph.x.shape[0] == 12
 
 
-def test_max_active_nodes_caps_to_brightest():
+def test_max_active_nodes_caps_to_brightest() -> None:
     positions = np.random.default_rng(2).normal(size=(40, 3)).astype(np.float32)
     light     = np.arange(1, 41, dtype=np.float32)
 
-    config        = DatasetConfig()
+    config                        = DatasetConfig()
     config.graph.active_only      = True
     config.graph.global_node      = False
     config.graph.max_active_nodes = 8
-    graph         = Graph(config).build_from_arrays(positions, light)
+    graph                         = Graph(config).build_from_arrays(positions, light)
     assert graph.x.shape[0] == 8
 
 
-def test_dataset_pipeline_produces_splits(dataset_config, quiet_logger):
+def test_dataset_pipeline_produces_splits(dataset_config: DatasetConfig, quiet_logger: Logger) -> None:
     datasets, stats = DatasetPipeline(dataset_config, quiet_logger).run()
 
-    assert len(datasets["train"]) > 0
-    assert len(datasets["val"])   > 0
-    assert len(datasets["test"])  > 0
+    assert datasets["train"]
+    assert datasets["val"]
+    assert datasets["test"]
 
     sample = datasets["train"][0]
-    assert sample.x.shape[1]          == 17
-    assert sample.edge_attr.shape[1]  == 23
-    assert sample.graph_attr.shape    == (1, 33)
-    assert sample.y.shape             == (1, 3)
-    assert len(stats.target.methods)  == 3
-    assert len(stats.node.methods)    == 17
-    assert len(stats.graph.methods)   == 33
+    assert sample.x.shape[1]         == 17
+    assert sample.edge_attr.shape[1] == 23
+    assert sample.graph_attr.shape   == (1, 33)
+    assert sample.y.shape            == (1, 3)
+    assert len(stats.target.methods) == 3
+    assert len(stats.node.methods)   == 17
+    assert len(stats.graph.methods)  == 33
 
 
-def test_global_node_reaches_every_node_in_two_hops():
+def test_global_node_reaches_every_node_in_two_hops() -> None:
     generator = np.random.default_rng(0)
     positions = generator.normal(size=(40, 3)).astype(np.float32)
     light     = generator.exponential(size=40).astype(np.float32)
 
-    config = DatasetConfig()
+    config                   = DatasetConfig()
     config.graph.global_node = False
-    plain  = Graph(config).build_from_arrays(positions, light)
+    plain                    = Graph(config).build_from_arrays(positions, light)
 
     config.graph.global_node = True
     with_global              = Graph(config).build_from_arrays(positions, light)
@@ -144,20 +142,20 @@ def test_global_node_reaches_every_node_in_two_hops():
     source       = with_global.edge_index[0]
     target       = with_global.edge_index[1]
 
-    assert with_global.x.shape[0]  == plain.x.shape[0] + 1
-    assert with_global.x.shape[1]  == plain.x.shape[1]
-    assert with_global.edge_attr.shape[1] == plain.edge_attr.shape[1]
+    assert with_global.x.shape[0]              == plain.x.shape[0] + 1
+    assert with_global.x.shape[1]              == plain.x.shape[1]
+    assert with_global.edge_attr.shape[1]      == plain.edge_attr.shape[1]
     assert int((target == global_index).sum()) == global_index
     assert int((source == global_index).sum()) == global_index
     assert torch.allclose(with_global.graph_attr, plain.graph_attr)
 
 
-def test_global_node_sits_at_the_light_centroid():
+def test_global_node_sits_at_the_light_centroid() -> None:
     generator = np.random.default_rng(1)
     positions = generator.normal(size=(30, 3)).astype(np.float32)
     light     = generator.exponential(size=30).astype(np.float32)
 
-    config = DatasetConfig()
+    config                   = DatasetConfig()
     config.graph.active_only = False
     config.graph.global_node = True
 
@@ -167,21 +165,22 @@ def test_global_node_sits_at_the_light_centroid():
     assert np.allclose(data.x[-1, 0:3].numpy(), centroid, atol=1e-4)
 
 
-def test_isotropic_target_frame_shares_one_scale(dataset_config, quiet_logger):
+def test_isotropic_target_frame_shares_one_scale(dataset_config: DatasetConfig, quiet_logger: Logger) -> None:
     dataset_config.data.target_frame = "isotropic"
+
     _, stats = DatasetPipeline(dataset_config, quiet_logger).run()
 
-    layout          = FeatureLayout(dataset_config)
-    node_positions  = FeatureLayout.group_index(layout.node_features())["position"]
-    graph_centroid  = FeatureLayout.group_index(layout.graph_features())["light_centroid"]
-    target_scale    = float(stats.target.scale[0])
+    layout         = FeatureLayout(dataset_config)
+    node_positions = FeatureLayout.group_index(layout.node_features())["position"]
+    graph_centroid = FeatureLayout.group_index(layout.graph_features())["light_centroid"]
+    target_scale   = float(stats.target.scale[0])
 
     assert np.allclose(stats.node.scale[node_positions],  target_scale)
     assert np.allclose(stats.graph.scale[graph_centroid], target_scale)
     assert not np.allclose(stats.node.scale[node_positions[0]], stats.node.scale[len(node_positions)])
 
 
-def test_spatial_channels_adopt_the_target_frame(dataset_config, quiet_logger):
+def test_spatial_channels_adopt_the_target_frame(dataset_config: DatasetConfig, quiet_logger: Logger) -> None:
     _, stats = DatasetPipeline(dataset_config, quiet_logger).run()
 
     layout         = FeatureLayout(dataset_config)
@@ -194,29 +193,30 @@ def test_spatial_channels_adopt_the_target_frame(dataset_config, quiet_logger):
     assert np.allclose(stats.graph.center[graph_centroid], stats.target.center)
 
 
-def test_axiswise_target_frame_whitens_each_axis(dataset_config, quiet_logger):
+def test_axiswise_target_frame_whitens_each_axis(dataset_config: DatasetConfig, quiet_logger: Logger) -> None:
     dataset_config.data.target_frame = "axiswise"
+
     datasets, stats = DatasetPipeline(dataset_config, quiet_logger).run()
 
     layout         = FeatureLayout(dataset_config)
     node_positions = FeatureLayout.group_index(layout.node_features())["position"]
     targets        = np.concatenate([datasets["train"][index].y.numpy() for index in range(len(datasets["train"]))])
 
-    assert stats.target.methods == ["axiswise"] * 3
+    assert stats.target.methods                  == ["axiswise"] * 3
     assert len(set(stats.target.scale.tolist())) == 3
     assert np.allclose(targets.mean(axis=0), 0.0, atol=0.2)
     assert np.allclose(targets.std(axis=0),  1.0, atol=0.3)
     assert np.allclose(stats.node.scale[node_positions], stats.target.scale)
 
 
-def test_unknown_target_frame_raises(dataset_config, quiet_logger):
+def test_unknown_target_frame_raises(dataset_config: DatasetConfig, quiet_logger: Logger) -> None:
     dataset_config.data.target_frame = "spherical"
 
     with pytest.raises(ValueError, match="Unknown data.target_frame"):
         DatasetPipeline(dataset_config, quiet_logger).run()
 
 
-def test_spatial_graph_scalars_all_adopt_the_target_frame(dataset_config, quiet_logger):
+def test_spatial_graph_scalars_all_adopt_the_target_frame(dataset_config: DatasetConfig, quiet_logger: Logger) -> None:
     _, stats = DatasetPipeline(dataset_config, quiet_logger).run()
 
     groups = FeatureLayout.group_index(FeatureLayout(dataset_config).graph_features())
@@ -227,7 +227,7 @@ def test_spatial_graph_scalars_all_adopt_the_target_frame(dataset_config, quiet_
         assert np.allclose(stats.graph.center[channels], np.tile(stats.target.center, len(channels) // 3))
 
 
-def test_light_centroid_maps_onto_the_normalized_target(dataset_config, quiet_logger):
+def test_light_centroid_maps_onto_the_normalized_target(dataset_config: DatasetConfig, quiet_logger: Logger) -> None:
     datasets, stats = DatasetPipeline(dataset_config, quiet_logger).run()
 
     layout         = FeatureLayout(dataset_config)
@@ -241,9 +241,9 @@ def test_light_centroid_maps_onto_the_normalized_target(dataset_config, quiet_lo
     assert np.allclose(recovered, raw, atol=1e-3, rtol=1e-3)
 
 
-def test_augmentation_reaches_every_split(parquet_store, quiet_logger):
-    def build(enabled):
-        config = DatasetConfig()
+def test_augmentation_reaches_every_split(parquet_store: Path, quiet_logger: Logger) -> None:
+    def build(enabled: bool) -> dict[str, GraphDataset]:
+        config                        = DatasetConfig()
         config.data.parquet_store_dir = parquet_store
         config.data.stats_sample_size = 32
         config.augmentation.enabled   = enabled
@@ -258,12 +258,12 @@ def test_augmentation_reaches_every_split(parquet_store, quiet_logger):
         augmented_nodes = [augmented[split][index].x.shape[0] for index in range(len(augmented[split]))]
         assert augmented_nodes != clean_nodes
 
-    assert torch.equal(augmented["val"][0].x,          repeated["val"][0].x)
+    assert torch.equal(augmented["val"][0].x,           repeated["val"][0].x)
     assert torch.equal(augmented["test"][0].graph_attr, repeated["test"][0].graph_attr)
 
 
-def test_train_augmentation_toggle_takes_effect_per_item(parquet_store, quiet_logger):
-    config = DatasetConfig()
+def test_train_augmentation_toggle_takes_effect_per_item(parquet_store: Path, quiet_logger: Logger) -> None:
+    config                        = DatasetConfig()
     config.data.parquet_store_dir = parquet_store
     config.data.stats_sample_size = 32
     config.augmentation.enabled   = True
@@ -279,15 +279,15 @@ def test_train_augmentation_toggle_takes_effect_per_item(parquet_store, quiet_lo
     assert all(torch.equal(after, train[index].x) for index, after in enumerate(plain))
 
 
-def test_octant_split_has_no_base_event_leakage(parquet_store, quiet_logger):
-    config = DatasetConfig()
+def test_octant_split_has_no_base_event_leakage(parquet_store: Path, quiet_logger: Logger) -> None:
+    config                        = DatasetConfig()
     config.data.parquet_store_dir = parquet_store
     config.data.stats_sample_size = 32
     config.data.augment_octants   = True
 
     datasets, _ = DatasetPipeline(config, quiet_logger).run()
 
-    def base_ids(dataset):
+    def base_ids(dataset: GraphDataset) -> set[int]:
         return set(int(sample[7]) for sample in dataset.samples)
 
     train_ids = base_ids(datasets["train"])
@@ -302,20 +302,16 @@ def test_octant_split_has_no_base_event_leakage(parquet_store, quiet_logger):
     assert total_samples > len(train_ids | val_ids | test_ids)
 
 
-def test_missing_store_raises(quiet_logger, tmp_path):
-    config = DatasetConfig()
+def test_missing_store_raises(quiet_logger: Logger, tmp_path: Path) -> None:
+    config                        = DatasetConfig()
     config.data.parquet_store_dir = tmp_path / "absent"
     config.data.build_store       = False
 
-    try:
+    with pytest.raises(FileNotFoundError):
         DatasetPipeline(config, quiet_logger).run()
-        raised = False
-    except FileNotFoundError:
-        raised = True
-    assert raised
 
 
-def test_split_graphs_carry_scored_flags(dataset_config, quiet_logger):
+def test_split_graphs_carry_scored_flags(dataset_config: DatasetConfig, quiet_logger: Logger) -> None:
     datasets, _ = DatasetPipeline(dataset_config, quiet_logger).run()
     val_scored  = torch.cat([graph.scored for graph in datasets["val"]])
 

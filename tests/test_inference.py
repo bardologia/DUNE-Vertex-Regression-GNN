@@ -1,13 +1,13 @@
 from pathlib import Path
 
-from configuration import TrainEntryConfig
-from tools.monitoring import Logger
-from pipelines.training import TrainingPipeline
+from configuration       import TrainEntryConfig
 from pipelines.inference import InferencePipeline
+from pipelines.training  import TrainingPipeline
+from tools.monitoring    import Logger
 
 
-def test_inference_pipeline_outputs(parquet_store, tmp_path):
-    entry = TrainEntryConfig()
+def test_inference_pipeline_outputs(parquet_store: Path, tmp_path: Path) -> None:
+    entry                                = TrainEntryConfig()
     entry.model_name                     = "graphsage"
     entry.dataset.data.parquet_store_dir = parquet_store
     entry.dataset.data.stats_sample_size = 32
