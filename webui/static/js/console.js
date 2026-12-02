@@ -4,88 +4,86 @@ class ConsoleTile {
   constructor(process, manager, host) {
     this.process = process;
     this.manager = manager;
-    this.pid = process.pid;
-    this.source = null;
-    this.opened = false;
+    this.pid     = process.pid;
+    this.source  = null;
+    this.opened  = false;
 
-    this.root = document.createElement("div");
+    this._buildDom(process, host);
+    this._buildTerminal();
+    this.setStatus(process.status);
+    this._connect();
+  }
+
+  _buildDom(process, host) {
+    this.root           = document.createElement("div");
     this.root.className = "console-tile";
 
-    const bar = document.createElement("div");
+    const bar     = document.createElement("div");
     bar.className = "console-tile__bar";
 
-    const dots = document.createElement("span");
+    const dots     = document.createElement("span");
     dots.className = "console-tile__dots";
     dots.setAttribute("aria-hidden", "true");
     dots.innerHTML = "<i></i><i></i><i></i>";
 
-    this.nameEl = document.createElement("span");
-    this.nameEl.className = "console-tile__name";
+    this.nameEl             = document.createElement("span");
+    this.nameEl.className   = "console-tile__name";
     this.nameEl.textContent = process.script;
-    this.nameEl.title = process.command || process.script;
+    this.nameEl.title       = process.command || process.script;
 
-    this.metaEl = document.createElement("span");
-    this.metaEl.className = "console-tile__meta";
+    this.metaEl             = document.createElement("span");
+    this.metaEl.className   = "console-tile__meta";
     this.metaEl.textContent = `pid ${process.pid}`;
 
-    this.badgeEl = document.createElement("span");
-    this.badgeEl.className = `badge badge--${process.status}`;
+    this.badgeEl             = document.createElement("span");
+    this.badgeEl.className   = `badge badge--${process.status}`;
     this.badgeEl.textContent = process.status;
 
-    this.stopBtn = document.createElement("button");
-    this.stopBtn.className = "btn btn--mini btn--danger";
+    this.stopBtn             = document.createElement("button");
+    this.stopBtn.className   = "btn btn--mini btn--danger";
     this.stopBtn.textContent = "Stop";
     this.stopBtn.addEventListener("click", () => this.manager.stop(this.pid));
 
-    this.closeBtn = document.createElement("button");
-    this.closeBtn.className = "btn btn--mini";
+    this.closeBtn             = document.createElement("button");
+    this.closeBtn.className   = "btn btn--mini";
     this.closeBtn.textContent = "Close";
     this.closeBtn.addEventListener("click", () => this.manager.close(this.pid));
 
     bar.append(dots, this.nameEl, this.metaEl, this.badgeEl, this.stopBtn, this.closeBtn);
 
-    this.outEl = document.createElement("div");
+    this.outEl           = document.createElement("div");
     this.outEl.className = "console-tile__out";
 
     this.root.append(bar, this.outEl);
     host.appendChild(this.root);
+  }
 
+  _buildTerminal() {
     this.term = new Terminal({
-      cols: 120,
-      rows: 24,
-      convertEol: true,
-      disableStdin: true,
-      cursorBlink: false,
-      cursorInactiveStyle: "none",
-      scrollback: 10000,
-      fontFamily: '"JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace',
-      fontSize: 12,
-      lineHeight: 1.3,
-      theme: {
-        background: "#0b0e14",
-        foreground: "#d6dce4",
-        cursor: "#2f6fed",
-        selectionBackground: "#27405f",
+      cols                : 120,
+      rows                : 24,
+      convertEol          : true,
+      disableStdin        : true,
+      cursorBlink         : false,
+      cursorInactiveStyle : "none",
+      scrollback          : 10000,
+      fontFamily          : '"JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace',
+      fontSize            : 12,
+      lineHeight          : 1.3,
+      theme               : {
+        background          : "#0b0e14",
+        foreground          : "#d6dce4",
+        cursor              : "#2f6fed",
+        selectionBackground : "#27405f",
       },
     });
+
     this.fitAddon = new FitAddon.FitAddon();
     this.term.loadAddon(this.fitAddon);
-
-    this.setStatus(process.status);
-    this._connect();
   }
 
-  _connect() {
-    this.source = new EventSource(`/api/processes/${this.pid}/stream`);
-    this.source.onmessage = (event) => this._onEvent(event);
-    this.source.onerror = () => this._disconnect();
-  }
-
-  _disconnect() {
-    if (this.source) {
-      this.source.close();
-      this.source = null;
-    }
+  _note(text, color) {
+    this.term.write(`\r\n\x1b[2;${color}m-- ${text} --\x1b[0m\r\n`);
   }
 
   _onEvent(event) {
@@ -112,19 +110,28 @@ class ConsoleTile {
     }
   }
 
-  _note(text, color) {
-    this.term.write(`\r\n\x1b[2;${color}m-- ${text} --\x1b[0m\r\n`);
+  _disconnect() {
+    if (this.source) {
+      this.source.close();
+      this.source = null;
+    }
+  }
+
+  _connect() {
+    this.source           = new EventSource(`/api/processes/${this.pid}/stream`);
+    this.source.onmessage = (event) => this._onEvent(event);
+    this.source.onerror   = () => this._disconnect();
   }
 
   setStatus(status) {
-    this.process.status = status;
-    this.badgeEl.className = `badge badge--${status}`;
+    this.process.status      = status;
+    this.badgeEl.className   = `badge badge--${status}`;
     this.badgeEl.textContent = status;
-    this.stopBtn.disabled = status !== "running";
+    this.stopBtn.disabled    = status !== "running";
   }
 
   fit() {
-    const width = this.outEl.clientWidth;
+    const width  = this.outEl.clientWidth;
     const height = this.outEl.clientHeight;
     if (!width || !height) return;
 
@@ -133,14 +140,14 @@ class ConsoleTile {
       this.opened = true;
     }
 
-    let font = Math.max(8, Math.min(16, (width - 16) / 72));
+    let font                 = Math.max(8, Math.min(16, (width - 16) / 72));
     this.term.options.fontSize = font;
 
     let dims = this.fitAddon.proposeDimensions();
     if (dims && dims.cols && dims.cols < 120) {
-      font = Math.max(7, (font * dims.cols) / 120);
+      font                       = Math.max(7, (font * dims.cols) / 120);
       this.term.options.fontSize = font;
-      dims = this.fitAddon.proposeDimensions();
+      dims                       = this.fitAddon.proposeDimensions();
     }
     if (!dims || !dims.cols || !dims.rows) return;
 
@@ -157,30 +164,18 @@ class ConsoleTile {
 
 class ConsolePanel {
   constructor(refs) {
-    this.listElement = refs.list;
+    this.listElement  = refs.list;
     this.countElement = refs.count;
     this.tilesElement = refs.tiles;
-    this.hintElement = document.getElementById("console-hint");
-    this.processes = [];
-    this.tiles = new Map();
-    this.dismissed = new Set();
-    this.focusPid = null;
-    this.listTimer = null;
-    this._fitTimer = null;
+    this.hintElement  = document.getElementById("console-hint");
+    this.processes    = [];
+    this.tiles        = new Map();
+    this.dismissed    = new Set();
+    this.focusPid     = null;
+    this.listTimer    = null;
+    this._fitTimer    = null;
 
     window.addEventListener("resize", () => this._queueFit());
-  }
-
-  enter() {
-    this.refresh();
-    clearInterval(this.listTimer);
-    this.listTimer = setInterval(() => this.refresh(), 3000);
-    this._queueFit();
-  }
-
-  leave() {
-    clearInterval(this.listTimer);
-    this.listTimer = null;
   }
 
   async refresh() {
@@ -204,6 +199,7 @@ class ConsolePanel {
     if (this.tiles.has(pid)) return;
     const process = this.processes.find((item) => item.pid === pid);
     if (!process) return;
+
     this.dismissed.delete(pid);
     this.tiles.set(pid, new ConsoleTile(process, this, this.tilesElement));
     this._layout();
@@ -213,6 +209,7 @@ class ConsolePanel {
   close(pid) {
     const tile = this.tiles.get(pid);
     if (!tile) return;
+
     tile.dispose();
     this.tiles.delete(pid);
     this.dismissed.add(pid);
@@ -222,18 +219,35 @@ class ConsolePanel {
 
   toggle(pid) {
     if (this.tiles.has(pid)) this.close(pid);
-    else this.open(pid);
+    else                     this.open(pid);
   }
 
   async stop(pid) {
     const result = await window.apiPost(`/api/processes/${pid}/kill`, {});
     if (result.ok) window.toast(`Stop signal sent to pid ${pid}`, "ok");
-    else window.toast(result.error || "Could not stop", "error");
+    else           window.toast(result.error || "Could not stop", "error");
+  }
+
+  _layout() {
+    const count = this.tiles.size;
+    if (this.hintElement) this.hintElement.style.display = count ? "none" : "flex";
+
+    const columns = count <= 1 ? 1 : count <= 4 ? 2 : 3;
+    const rows    = Math.max(1, Math.ceil(count / columns));
+
+    this.tilesElement.style.gridTemplateColumns = `repeat(${columns}, minmax(0, 1fr))`;
+    this.tilesElement.style.gridTemplateRows    = `repeat(${rows}, minmax(0, 1fr))`;
+    this._queueFit();
+  }
+
+  _queueFit() {
+    clearTimeout(this._fitTimer);
+    this._fitTimer = setTimeout(() => this.tiles.forEach((tile) => tile.fit()), 120);
   }
 
   _renderList() {
     this.countElement.textContent = this.processes.length ? `· ${this.processes.length}` : "";
-    this.listElement.innerHTML = "";
+    this.listElement.innerHTML    = "";
 
     if (!this.processes.length) {
       this.listElement.innerHTML = `<li class="job-list__empty">No launches yet.<br />Start one from the control panel.</li>`;
@@ -241,36 +255,38 @@ class ConsolePanel {
     }
 
     this.processes.forEach((process) => {
-      const item = document.createElement("li");
+      const item     = document.createElement("li");
       item.className = "job-item" + (this.tiles.has(process.pid) ? " is-active" : "");
+
       const kill = process.status === "running"
         ? `<button class="btn btn--mini btn--danger job-item__kill" data-kill="${process.pid}">Stop</button>`
         : "";
+
       item.innerHTML =
         `<div class="job-item__top"><span class="job-item__name">${window.escapeHtml(process.script)}</span>` +
         `<span class="badge badge--${process.status}">${process.status}</span></div>` +
         `<div class="job-item__meta">pid ${process.pid} &middot; ${window.escapeHtml(String(process.started || "").replace("T", " "))}</div>` +
         kill;
+
       item.addEventListener("click", () => this.toggle(process.pid));
+
       const killBtn = item.querySelector("[data-kill]");
       if (killBtn) killBtn.addEventListener("click", (event) => { event.stopPropagation(); this.stop(process.pid); });
+
       this.listElement.appendChild(item);
     });
   }
 
-  _layout() {
-    const count = this.tiles.size;
-    if (this.hintElement) this.hintElement.style.display = count ? "none" : "flex";
-    const columns = count <= 1 ? 1 : count <= 4 ? 2 : 3;
-    const rows = Math.max(1, Math.ceil(count / columns));
-    this.tilesElement.style.gridTemplateColumns = `repeat(${columns}, minmax(0, 1fr))`;
-    this.tilesElement.style.gridTemplateRows = `repeat(${rows}, minmax(0, 1fr))`;
-    this._queueFit();
+  leave() {
+    clearInterval(this.listTimer);
+    this.listTimer = null;
   }
 
-  _queueFit() {
-    clearTimeout(this._fitTimer);
-    this._fitTimer = setTimeout(() => this.tiles.forEach((tile) => tile.fit()), 120);
+  enter() {
+    this.refresh();
+    clearInterval(this.listTimer);
+    this.listTimer = setInterval(() => this.refresh(), 3000);
+    this._queueFit();
   }
 }
 

@@ -1,3 +1,5 @@
+"""Host CPU, memory, disk, process, and GPU telemetry monitoring for the web UI."""
+
 from __future__ import annotations
 
 import getpass
@@ -5,18 +7,25 @@ import socket
 import threading
 import time
 from datetime import datetime
+from typing   import Any
 
 import psutil
 import pynvml
 
 from configuration.webui.general import SystemMonitorSettings
-
-from server_logger import ServerLogger
+from webui.project_paths         import ProjectPaths
+from webui.server_logger         import ServerLogger
 
 
 class SystemMonitor:
+    """Collects live host resource telemetry and NVIDIA GPU metrics."""
 
-    def __init__(self, paths) -> None:
+    def __init__(self, paths: ProjectPaths) -> None:
+        """Initializes host identity, psutil baselines, and NVML bindings.
+
+        Args:
+            paths : Project path resolver providing the repository root for disk stats.
+        """
         self.paths      = paths
         self.host       = socket.gethostname()
         self.user       = getpass.getuser()
@@ -25,7 +34,7 @@ class SystemMonitor:
 
         psutil.cpu_percent(interval=None)
         psutil.cpu_percent(interval=None, percpu=True)
-        for process in psutil.process_iter(["cpu_percent"]):
+        for _ in psutil.process_iter(["cpu_percent"]):
             pass
 
         try:
@@ -34,7 +43,8 @@ class SystemMonitor:
         except pynvml.NVMLError:
             self.nvml_ready = False
 
-    def _memory(self) -> dict:
+    def _memory(self) -> dict[str, Any]:
+        """Collects virtual memory and swap utilization counters."""
         virtual = psutil.virtual_memory()
         swap    = psutil.swap_memory()
         return {
@@ -47,9 +57,11 @@ class SystemMonitor:
         }
 
     def _uptime(self) -> float:
+        """Returns host uptime in non-negative seconds."""
         return max(0.0, time.time() - self.boot_time)
 
-    def _cpu(self) -> dict:
+    def _cpu(self) -> dict[str, Any]:
+        """Collects aggregate CPU percentage, logical core count, load average, and per-core load."""
         load  = list(psutil.getloadavg())
         cores = psutil.cpu_percent(interval=None, percpu=True)
         return {
@@ -60,7 +72,8 @@ class SystemMonitor:
             "per_core" : cores,
         }
 
-    def _disk(self) -> dict:
+    def _disk(self) -> dict[str, Any]:
+        """Collects disk capacity and usage statistics for the repository filesystem."""
         usage = psutil.disk_usage(str(self.paths.repo_root))
         return {
             "path"    : str(self.paths.repo_root),
@@ -70,11 +83,12 @@ class SystemMonitor:
             "percent" : usage.percent,
         }
 
-    def gpus(self) -> list[dict]:
+    def gpus(self) -> list[dict[str, Any]]:
+        """Queries NVML for utilization, memory, and temperature on all visible GPUs."""
         if not self.nvml_ready:
             return []
 
-        devices = []
+        devices : list[dict[str, Any]] = []
         try:
             device_count = pynvml.nvmlDeviceGetCount()
         except pynvml.NVMLError:
@@ -104,8 +118,9 @@ class SystemMonitor:
 
         return devices
 
-    def _processes(self) -> list[dict]:
-        rows = []
+    def _processes(self) -> list[dict[str, Any]]:
+        """Lists the top user-owned processes ordered by CPU and resident memory usage."""
+        rows : list[dict[str, Any]] = []
         for process in psutil.process_iter(["pid", "name", "username", "cpu_percent", "memory_info", "status", "cmdline"]):
             info = process.info
             if info["username"] not in (self.user, None) and not str(info["username"]).endswith(self.user):
@@ -126,7 +141,8 @@ class SystemMonitor:
         rows.sort(key=lambda row: (row["cpu"], row["rss"]), reverse=True)
         return rows[:SystemMonitorSettings.process_limit]
 
-    def status(self) -> dict:
+    def status(self) -> dict[str, Any]:
+        """Assembles the complete host telemetry snapshot."""
         memory = self._memory()
         return {
             "host"   : self.host,
@@ -142,25 +158,23 @@ class SystemMonitor:
 
 
 class GpuWatchdog:
+    """Periodically polls GPU telemetry on a background daemon thread."""
 
     def __init__(self, system: SystemMonitor, logger: ServerLogger) -> None:
+        """Initializes the watchdog with a SystemMonitor and logger.
+
+        Args:
+            system : SystemMonitor instance providing GPU queries.
+            logger : Web UI server logger.
+        """
         self.system   = system
         self.logger   = logger
         self.lock     = threading.Lock()
         self.armed    = False
-        self.snapshot = {"updated": None, "gpus": []}
-
-    def start(self) -> None:
-        if not self.system.nvml_ready:
-            self.logger.info("gpu watchdog idle, no nvml devices available")
-            return
-
-        worker = threading.Thread(target=self._poll, daemon=True)
-        worker.start()
-        self.armed = True
-        self.logger.info(f"gpu watchdog armed at {SystemMonitorSettings.gpu_poll_interval_s:.0f}s interval")
+        self.snapshot : dict[str, Any] = {"updated": None, "gpus": []}
 
     def _poll(self) -> None:
+        """Continuously polls GPU telemetry at the configured watchdog interval."""
         while True:
             try:
                 gpus = self.system.gpus()
@@ -170,6 +184,18 @@ class GpuWatchdog:
                 self.logger.error(f"gpu watchdog error: {error}")
             time.sleep(SystemMonitorSettings.gpu_poll_interval_s)
 
-    def latest(self) -> dict:
+    def start(self) -> None:
+        """Starts the background GPU polling thread when NVML is available."""
+        if not self.system.nvml_ready:
+            self.logger.info("gpu watchdog idle, no nvml devices available")
+            return
+
+        worker = threading.Thread(target=self._poll, daemon=True)
+        worker.start()
+        self.armed = True
+        self.logger.info(f"gpu watchdog armed at {SystemMonitorSettings.gpu_poll_interval_s:.0f}s interval")
+
+    def latest(self) -> dict[str, Any]:
+        """Returns the most recent thread-safe GPU telemetry snapshot."""
         with self.lock:
             return {"armed": self.armed, **self.snapshot}

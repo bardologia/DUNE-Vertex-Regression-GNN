@@ -1,42 +1,9 @@
 "use strict";
 
 class PythonLiteral {
-  static parse(text) {
-    const reader = new PythonLiteral(String(text));
-    const value  = reader._value();
-    reader._ws();
-    if (reader.pos !== reader.text.length) throw new Error(`trailing input at ${reader.pos}`);
-    return value;
-  }
-
-  static render(value) {
-    if (value === null || value === undefined) return "None";
-    if (value === true)  return "True";
-    if (value === false) return "False";
-    if (typeof value === "number") return String(value);
-    if (typeof value === "string") return `'${value.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
-    if (Array.isArray(value)) return `[${value.map((item) => PythonLiteral.render(item)).join(", ")}]`;
-    return `{${Object.entries(value).map(([key, item]) => `${PythonLiteral.render(key)}: ${PythonLiteral.render(item)}`).join(", ")}}`;
-  }
-
   constructor(text) {
     this.text = text;
     this.pos  = 0;
-  }
-
-  _ws() {
-    while (this.pos < this.text.length && /\s/.test(this.text[this.pos])) this.pos += 1;
-  }
-
-  _value() {
-    this._ws();
-    const ch = this.text[this.pos];
-
-    if (ch === "{") return this._dict();
-    if (ch === "[") return this._seq("]");
-    if (ch === "(") return this._seq(")");
-    if (ch === "'" || ch === '"') return this._string(ch);
-    return this._atom();
   }
 
   _dict() {
@@ -76,13 +43,13 @@ class PythonLiteral {
 
   _string(quote) {
     this.pos += 1;
-    let out = "";
+    let out   = "";
 
     while (this.pos < this.text.length) {
       const ch = this.text[this.pos];
-      if (ch === "\\") { out += this.text[this.pos + 1]; this.pos += 2; continue; }
+      if (ch === "\\")  { out += this.text[this.pos + 1]; this.pos += 2; continue; }
       if (ch === quote) { this.pos += 1; return out; }
-      out += ch;
+      out      += ch;
       this.pos += 1;
     }
     throw new Error("unterminated string");
@@ -96,13 +63,45 @@ class PythonLiteral {
     if (token === "True")  return true;
     if (token === "False") return false;
     if (token === "None")  return null;
-    if (token === "") throw new Error(`empty token at ${start}`);
+    if (token === "")      throw new Error(`empty token at ${start}`);
 
     const number = Number(token);
     return Number.isNaN(number) ? token : number;
   }
-}
 
+  _ws() {
+    while (this.pos < this.text.length && /\s/.test(this.text[this.pos])) this.pos += 1;
+  }
+
+  _value() {
+    this._ws();
+    const ch = this.text[this.pos];
+
+    if (ch === "{")                return this._dict();
+    if (ch === "[")                return this._seq("]");
+    if (ch === "(")                return this._seq(")");
+    if (ch === "'" || ch === '"')  return this._string(ch);
+    return this._atom();
+  }
+
+  static parse(text) {
+    const reader = new PythonLiteral(String(text));
+    const value  = reader._value();
+    reader._ws();
+    if (reader.pos !== reader.text.length) throw new Error(`trailing input at ${reader.pos}`);
+    return value;
+  }
+
+  static render(value) {
+    if (value === null || value === undefined) return "None";
+    if (value === true)                        return "True";
+    if (value === false)                       return "False";
+    if (typeof value === "number")             return String(value);
+    if (typeof value === "string")             return `'${value.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
+    if (Array.isArray(value))                  return `[${value.map((item) => PythonLiteral.render(item)).join(", ")}]`;
+    return `{${Object.entries(value).map(([key, item]) => `${PythonLiteral.render(key)}: ${PythonLiteral.render(item)}`).join(", ")}}`;
+  }
+}
 
 class LaunchWidgetDom {
   static mini(label, onClick) {
@@ -115,7 +114,6 @@ class LaunchWidgetDom {
   }
 }
 
-
 class ModelPickPanel {
   constructor(view, leaf) {
     this.view      = view;
@@ -123,30 +121,6 @@ class ModelPickPanel {
     this.families  = view.modelFamilies || [];
     this.cards     = new Map();
     this.currentEl = null;
-  }
-
-  build() {
-    const root     = document.createElement("section");
-    root.className = "model-panel";
-
-    const head     = document.createElement("header");
-    head.className = "special-head";
-    head.innerHTML = `<h3 class="special-head__name">Model</h3><span class="special-head__hint">the architecture to train</span>`;
-
-    const current     = document.createElement("span");
-    current.className = "model-panel__count";
-    this.currentEl    = current;
-    head.appendChild(current);
-    root.appendChild(head);
-
-    const body     = document.createElement("div");
-    body.className = "model-panel__families";
-    this.families.forEach((family) => body.appendChild(this._family(family)));
-    root.appendChild(body);
-
-    this.view.controls[this.leaf.path] = { leaf: this.leaf, reset: () => this._paint() };
-    this._paint();
-    return root;
   }
 
   _family(family) {
@@ -172,8 +146,7 @@ class ModelPickPanel {
     card.className = "model-pick";
     card.title     = `--${this.leaf.path} ${model.key}`;
 
-    const badge = model.recommended ? `<span class="model-pick__badge">recommended</span>` : "";
-
+    const badge    = model.recommended ? `<span class="model-pick__badge">recommended</span>` : "";
     card.innerHTML =
       `<span class="model-pick__top"><span class="model-pick__name">${model.name}</span>${badge}<span class="model-pick__params">${model.capacity || ""}</span></span>` +
       `<span class="model-pick__meta">${model.blurb || ""}</span>`;
@@ -201,8 +174,31 @@ class ModelPickPanel {
 
     this.currentEl.textContent = label;
   }
-}
 
+  build() {
+    const root     = document.createElement("section");
+    root.className = "model-panel";
+
+    const head     = document.createElement("header");
+    head.className = "special-head";
+    head.innerHTML = `<h3 class="special-head__name">Model</h3><span class="special-head__hint">the architecture to train</span>`;
+
+    const current     = document.createElement("span");
+    current.className = "model-panel__count";
+    this.currentEl    = current;
+    head.appendChild(current);
+    root.appendChild(head);
+
+    const body     = document.createElement("div");
+    body.className = "model-panel__families";
+    this.families.forEach((family) => body.appendChild(this._family(family)));
+    root.appendChild(body);
+
+    this.view.controls[this.leaf.path] = { leaf: this.leaf, reset: () => this._paint() };
+    this._paint();
+    return root;
+  }
+}
 
 class ModelTogglePanel {
   constructor(view, leaf) {
@@ -212,6 +208,70 @@ class ModelTogglePanel {
     this.keys     = this.families.flatMap((family) => family.models.map((model) => model.key));
     this.chips    = new Map();
     this.countEl  = null;
+  }
+
+  _family(family) {
+    const block     = document.createElement("div");
+    block.className = "model-family";
+
+    const name       = document.createElement("div");
+    name.className   = "model-family__name";
+    name.textContent = family.family;
+
+    const grid     = document.createElement("div");
+    grid.className = "model-family__grid";
+    family.models.forEach((model) => grid.appendChild(this._chip(model)));
+
+    block.appendChild(name);
+    block.appendChild(grid);
+    return block;
+  }
+
+  _chip(model) {
+    const chip     = document.createElement("button");
+    chip.type      = "button";
+    chip.className = "model-chip";
+    chip.title     = `--${this.leaf.path} · ${model.key}`;
+    chip.innerHTML = `<span class="model-chip__name">${model.name}</span><span class="model-chip__meta">${model.capacity || ""}</span>`;
+
+    chip.addEventListener("click", () => this._toggle(model.key));
+    this.chips.set(model.key, chip);
+    return chip;
+  }
+
+  _toggle(key) {
+    const skipped = this._skipped();
+    if (skipped.has(key)) skipped.delete(key);
+    else                  skipped.add(key);
+    this._emit(skipped);
+  }
+
+  _emit(skipped) {
+    const ordered = this.keys.filter((key) => skipped.has(key));
+    this.view._setValue(this.leaf, PythonLiteral.render(ordered));
+    this._paint();
+  }
+
+  _skipped() {
+    try {
+      const parsed = PythonLiteral.parse(this.view._effective(this.leaf));
+      return new Set(Array.isArray(parsed) ? parsed.map(String) : []);
+    } catch (error) {
+      return new Set();
+    }
+  }
+
+  _paint() {
+    const skipped = this._skipped();
+
+    this.chips.forEach((chip, key) => {
+      const on = !skipped.has(key);
+      chip.classList.toggle("is-on", on);
+      chip.setAttribute("aria-pressed", String(on));
+    });
+
+    const active             = this.keys.filter((key) => !skipped.has(key)).length;
+    this.countEl.textContent = `${active}/${this.keys.length} active`;
   }
 
   build() {
@@ -240,83 +300,96 @@ class ModelTogglePanel {
     this._paint();
     return root;
   }
-
-  _family(family) {
-    const block     = document.createElement("div");
-    block.className = "model-family";
-
-    const name       = document.createElement("div");
-    name.className   = "model-family__name";
-    name.textContent = family.family;
-
-    const grid     = document.createElement("div");
-    grid.className = "model-family__grid";
-    family.models.forEach((model) => grid.appendChild(this._chip(model)));
-
-    block.appendChild(name);
-    block.appendChild(grid);
-    return block;
-  }
-
-  _chip(model) {
-    const chip     = document.createElement("button");
-    chip.type      = "button";
-    chip.className = "model-chip";
-    chip.title     = `--${this.leaf.path} · ${model.key}`;
-    chip.innerHTML = `<span class="model-chip__name">${model.name}</span><span class="model-chip__meta">${model.capacity || ""}</span>`;
-    chip.addEventListener("click", () => this._toggle(model.key));
-    this.chips.set(model.key, chip);
-    return chip;
-  }
-
-  _skipped() {
-    try {
-      const parsed = PythonLiteral.parse(this.view._effective(this.leaf));
-      return new Set(Array.isArray(parsed) ? parsed.map(String) : []);
-    } catch (error) {
-      return new Set();
-    }
-  }
-
-  _toggle(key) {
-    const skipped = this._skipped();
-    if (skipped.has(key)) skipped.delete(key);
-    else                  skipped.add(key);
-    this._emit(skipped);
-  }
-
-  _emit(skipped) {
-    const ordered = this.keys.filter((key) => skipped.has(key));
-    this.view._setValue(this.leaf, PythonLiteral.render(ordered));
-    this._paint();
-  }
-
-  _paint() {
-    const skipped = this._skipped();
-
-    this.chips.forEach((chip, key) => {
-      const on = !skipped.has(key);
-      chip.classList.toggle("is-on", on);
-      chip.setAttribute("aria-pressed", String(on));
-    });
-
-    const active = this.keys.filter((key) => !skipped.has(key)).length;
-    this.countEl.textContent = `${active}/${this.keys.length} active`;
-  }
 }
-
 
 class RunPicker {
   static CUSTOM = "__custom__";
 
   constructor(view, leaf) {
-    this.view    = view;
-    this.leaf    = leaf;
-    this.el      = null;
-    this.select  = null;
-    this.custom  = null;
-    this.note    = null;
-    this.runs    = [];
+    this.view   = view;
+    this.leaf   = leaf;
+    this.el     = null;
+    this.select = null;
+    this.custom = null;
+    this.note   = null;
+    this.runs   = [];
+  }
+
+  _ready(run) {
+    if (run.best_metric) return true;
+
+    const checkpoint = (node) => {
+      if ((node.files || []).some((file) => /\.pt$/i.test(file.name))) return true;
+      return (node.children || []).some(checkpoint);
+    };
+    return run.tree ? checkpoint(run.tree) : false;
+  }
+
+  async _load() {
+    this.note.textContent = "listing runs...";
+
+    const result = await window.apiGet("/api/runs").catch(() => ({}));
+    this.runs    = (result.runs || []).map((run) => ({ ...run, ready: this._ready(run) }));
+
+    this.note.textContent = this.runs.length
+      ? `${this.runs.length} run${this.runs.length > 1 ? "s" : ""} under ${result.runs_dir || "runs/"}`
+      : `no runs under ${result.runs_dir || "runs/"}`;
+
+    this._renderOptions();
+  }
+
+  _label(run) {
+    const metric = run.best_metric ? `  ${run.best_metric.value}${run.best_metric.unit ? " " + run.best_metric.unit : ""}` : (run.ready ? "" : "  (no checkpoint)");
+    return `${run.name}  ·  ${run.model}${metric}`;
+  }
+
+  _option(value, label) {
+    const option       = document.createElement("option");
+    option.value       = value;
+    option.textContent = label;
+    return option;
+  }
+
+  _tail(path) {
+    const trimmed = String(path).replace(/\/+$/, "");
+    const cut     = trimmed.lastIndexOf("/");
+    return cut >= 0 ? trimmed.slice(cut + 1) : trimmed;
+  }
+
+  _renderOptions() {
+    const current = this.view._effective(this.leaf);
+    const known   = new Set(this.runs.map((run) => run.path));
+
+    this.select.innerHTML = "";
+
+    if (current && !known.has(current)) this.select.appendChild(this._option(current, `${this._tail(current)} (current)`));
+    this.runs.forEach((run) => this.select.appendChild(this._option(run.path, this._label(run))));
+    this.select.appendChild(this._option(RunPicker.CUSTOM, "Custom path..."));
+
+    const isCustom    = !this.custom.hidden && this.custom.value && !known.has(this.custom.value);
+    this.select.value = isCustom ? RunPicker.CUSTOM : current;
+    this.select.classList.toggle("is-dirty", this.view.dirty[this.leaf.path] !== undefined);
+  }
+
+  _onSelect() {
+    if (this.select.value === RunPicker.CUSTOM) {
+      this.custom.hidden = false;
+      if (!this.custom.value) this.custom.value = this.view._effective(this.leaf);
+      this.custom.focus();
+      this.view._setValue(this.leaf, this.custom.value);
+      return;
+    }
+
+    this.custom.hidden = true;
+    this.select.classList.toggle("is-dirty", this.select.value !== this.leaf.value);
+    this.view._setValue(this.leaf, this.select.value);
+  }
+
+  _reset() {
+    this.custom.hidden = true;
+    this.custom.value  = "";
+    this.custom.classList.remove("is-dirty");
+    this._renderOptions();
   }
 
   build() {
@@ -349,85 +422,7 @@ class RunPicker {
 
     return { el: this.el, input: this.select, reset: () => this._reset() };
   }
-
-  async _load() {
-    this.note.textContent = "listing runs...";
-
-    const result = await window.apiGet("/api/runs").catch(() => ({}));
-    this.runs    = (result.runs || []).map((run) => ({ ...run, ready: this._ready(run) }));
-
-    this.note.textContent = this.runs.length
-      ? `${this.runs.length} run${this.runs.length > 1 ? "s" : ""} under ${result.runs_dir || "runs/"}`
-      : `no runs under ${result.runs_dir || "runs/"}`;
-
-    this._renderOptions();
-  }
-
-  _ready(run) {
-    if (run.best_metric) return true;
-
-    const checkpoint = (node) => {
-      if ((node.files || []).some((file) => /\.pt$/i.test(file.name))) return true;
-      return (node.children || []).some(checkpoint);
-    };
-    return run.tree ? checkpoint(run.tree) : false;
-  }
-
-  _label(run) {
-    const metric = run.best_metric ? `  ${run.best_metric.value}${run.best_metric.unit ? " " + run.best_metric.unit : ""}` : (run.ready ? "" : "  (no checkpoint)");
-    return `${run.name}  ·  ${run.model}${metric}`;
-  }
-
-  _renderOptions() {
-    const current = this.view._effective(this.leaf);
-    const known   = new Set(this.runs.map((run) => run.path));
-
-    this.select.innerHTML = "";
-
-    if (current && !known.has(current)) this.select.appendChild(this._option(current, `${this._tail(current)} (current)`));
-    this.runs.forEach((run) => this.select.appendChild(this._option(run.path, this._label(run))));
-    this.select.appendChild(this._option(RunPicker.CUSTOM, "Custom path..."));
-
-    const isCustom = !this.custom.hidden && this.custom.value && !known.has(this.custom.value);
-    this.select.value = isCustom ? RunPicker.CUSTOM : current;
-    this.select.classList.toggle("is-dirty", this.view.dirty[this.leaf.path] !== undefined);
-  }
-
-  _onSelect() {
-    if (this.select.value === RunPicker.CUSTOM) {
-      this.custom.hidden = false;
-      if (!this.custom.value) this.custom.value = this.view._effective(this.leaf);
-      this.custom.focus();
-      this.view._setValue(this.leaf, this.custom.value);
-      return;
-    }
-
-    this.custom.hidden = true;
-    this.select.classList.toggle("is-dirty", this.select.value !== this.leaf.value);
-    this.view._setValue(this.leaf, this.select.value);
-  }
-
-  _option(value, label) {
-    const option       = document.createElement("option");
-    option.value       = value;
-    option.textContent = label;
-    return option;
-  }
-
-  _tail(path) {
-    const trimmed = String(path).replace(/\/+$/, "");
-    const cut     = trimmed.lastIndexOf("/");
-    return cut >= 0 ? trimmed.slice(cut + 1) : trimmed;
-  }
-
-  _reset() {
-    this.custom.hidden = true;
-    this.custom.value  = "";
-    this.custom.classList.remove("is-dirty");
-    this._renderOptions();
-  }
 }
-
 
 class NumberField {
   constructor(view, leaf, short, spec = null) {
@@ -448,9 +443,9 @@ class NumberField {
       ? { min: spec.min, max: spec.max, step: spec.step || 1, log: Boolean(spec.log), presets: spec.presets.slice() }
       : this._fallback();
 
-    this.log = range.log;
-    range.min = Math.min(range.min, this.default);
-    range.max = Math.max(range.max, this.default);
+    this.log      = range.log;
+    range.min     = Math.min(range.min, this.default);
+    range.max     = Math.max(range.max, this.default);
     range.presets.push(this.default);
     range.presets = this._cleanPresets(range.presets, range);
     return range;
@@ -479,17 +474,12 @@ class NumberField {
   _cleanPresets(list, range) {
     const within = list.filter((x) => Number.isFinite(x) && x >= range.min - 1e-9 && x <= range.max + 1e-9);
     const seen   = new Map();
+
     within.forEach((x) => {
       const key = this.integer ? String(Math.round(x)) : this._fmt(x);
       if (!seen.has(key)) seen.set(key, Number(key));
     });
     return [...seen.values()].sort((a, b) => a - b).slice(0, 8);
-  }
-
-  _fmt(value) {
-    if (this.integer) return String(Math.round(value));
-    if (value === 0) return "0";
-    return String(Number(value.toPrecision(this.log ? 2 : 6)));
   }
 
   _chip(value) {
@@ -498,11 +488,13 @@ class NumberField {
     chip.className   = "numfield__chip";
     chip.textContent = this._fmt(value);
     chip.title       = `set ${this.short} = ${this._fmt(value)}`;
+
     chip.addEventListener("click", () => {
       this.input.value = this._fmt(value);
       this.view._setValue(this.leaf, value === this.default ? this.leaf.value : this._fmt(value));
       this._mark();
     });
+
     this.chips.set(value, chip);
     return chip;
   }
@@ -510,6 +502,7 @@ class NumberField {
   _mark() {
     const current = Number(this.view._effective(this.leaf));
     this.input.classList.toggle("is-dirty", this.view.dirty[this.leaf.path] !== undefined);
+
     this.chips.forEach((chip, key) => {
       const tolerance = this.integer ? 0.5 : Math.max(1e-12, Math.abs(current) * 1e-6);
       chip.classList.toggle("is-active", Number.isFinite(current) && Math.abs(Number(key) - current) < tolerance);
@@ -520,6 +513,12 @@ class NumberField {
     const effective  = this.view._effective(this.leaf);
     this.input.value = effective === "None" ? "" : effective;
     this._mark();
+  }
+
+  _fmt(value) {
+    if (this.integer) return String(Math.round(value));
+    if (value === 0)  return "0";
+    return String(Number(value.toPrecision(this.log ? 2 : 6)));
   }
 
   build() {
@@ -556,7 +555,6 @@ class NumberField {
   }
 }
 
-
 class MultiValueField {
   constructor(view, leaf, spec) {
     this.view  = view;
@@ -569,25 +567,11 @@ class MultiValueField {
     this.reset = () => this._paint();
   }
 
-  _values() {
-    try {
-      const parsed = PythonLiteral.parse(this.view._effective(this.leaf));
-      return Array.isArray(parsed) ? parsed.slice() : [];
-    } catch (error) {
-      return [];
-    }
-  }
-
   _cast(token) {
     if (!this.spec.numeric) return token;
     const value = Number(token);
     if (!Number.isFinite(value)) return null;
     return this.spec.integer ? Math.trunc(value) : value;
-  }
-
-  _emit(values) {
-    this.view._setValue(this.leaf, PythonLiteral.render(values));
-    this._paint();
   }
 
   _onKey(event) {
@@ -625,6 +609,20 @@ class MultiValueField {
     this._emit(this._values().filter((existing) => existing !== value));
   }
 
+  _values() {
+    try {
+      const parsed = PythonLiteral.parse(this.view._effective(this.leaf));
+      return Array.isArray(parsed) ? parsed.slice() : [];
+    } catch (error) {
+      return [];
+    }
+  }
+
+  _emit(values) {
+    this.view._setValue(this.leaf, PythonLiteral.render(values));
+    this._paint();
+  }
+
   _paint() {
     const values         = this._values();
     this.chips.innerHTML = "";
@@ -645,14 +643,17 @@ class MultiValueField {
       values.forEach((value) => {
         const chip        = document.createElement("span");
         chip.className    = "multivalue__chip";
+
         const label       = document.createElement("span");
         label.textContent = String(value);
-        const remove      = document.createElement("button");
-        remove.type       = "button";
-        remove.className  = "multivalue__x";
-        remove.innerHTML  = "&times;";
-        remove.title      = "remove";
+
+        const remove     = document.createElement("button");
+        remove.type      = "button";
+        remove.className = "multivalue__x";
+        remove.innerHTML = "&times;";
+        remove.title     = "remove";
         remove.addEventListener("click", () => this._removeValue(value));
+
         chip.appendChild(label);
         chip.appendChild(remove);
         this.chips.appendChild(chip);
@@ -695,7 +696,6 @@ class MultiValueField {
     return { el: this.el, input: this.input || this.el, reset: this.reset };
   }
 }
-
 
 class ConfigForm {
   constructor() {
@@ -788,8 +788,8 @@ class ConfigForm {
   }
 
   _buildFieldsPanel(panel) {
-    const el       = document.createElement("section");
-    el.className   = "cfg-panel";
+    const el        = document.createElement("section");
+    el.className    = "cfg-panel";
     el.dataset.cols = String(Math.min(panel.groups.length, 4));
 
     if (panel.title) {
@@ -854,7 +854,7 @@ class ConfigForm {
   }
 
   _gateLabel(short) {
-    if (short.startsWith("use_")) return short.slice(4);
+    if (short.startsWith("use_"))                          return short.slice(4);
     if (short !== "enabled" && short.endsWith("_enabled")) return short.slice(0, -"_enabled".length);
     return short;
   }
@@ -863,9 +863,49 @@ class ConfigForm {
     return leaf.section ? leaf.path.slice(leaf.section.length + 1) : leaf.path;
   }
 
-  _buildRow(leaf, sectionKey, pinned = false) {
-    const short = this._shortName(leaf);
+  _resolveControl(leaf, short, row) {
+    const spec    = leaf.editable ? this._widgetSpec(leaf) : null;
+    const kind    = spec ? spec.kind : null;
+    const choices = kind === "choice" ? spec.options : null;
 
+    if (kind === "run" && window.RunPicker) {
+      row.classList.add("cfg-edit__row--wide");
+      return new window.RunPicker(this, leaf).build();
+    }
+
+    if (kind === "multi" && window.MultiValueField) {
+      row.classList.add("cfg-edit__row--board");
+      return new window.MultiValueField(this, leaf, spec).build();
+    }
+
+    if (choices) {
+      row.classList.add("cfg-edit__row--choice");
+      return this._choiceControl(leaf, choices);
+    }
+
+    if (!leaf.editable) {
+      const control          = this._textControl(leaf);
+      control.input.disabled = true;
+      control.input.classList.add("is-locked");
+      control.input.title    = "not overridable from the command line";
+      return control;
+    }
+
+    if (leaf.type === "bool") {
+      row.classList.add("cfg-edit__row--bool");
+      return this._switchControl(leaf);
+    }
+
+    if (leaf.type === "int" || leaf.type === "float") {
+      row.classList.add("cfg-edit__row--num");
+      return new window.NumberField(this, leaf, short, kind === "number" ? spec : null).build();
+    }
+
+    return this._textControl(leaf);
+  }
+
+  _buildRow(leaf, sectionKey, pinned = false) {
+    const short   = this._shortName(leaf);
     const row     = document.createElement("div");
     row.className = "cfg-edit__row";
     row.title     = `--${leaf.path}`;
@@ -876,36 +916,9 @@ class ConfigForm {
     label.title       = `${leaf.type} · --${leaf.path}`;
     row.appendChild(label);
 
-    let control;
-    const spec    = leaf.editable ? this._widgetSpec(leaf) : null;
-    const kind    = spec ? spec.kind : null;
-    const choices = kind === "choice" ? spec.options : null;
-
-    if (kind === "run" && window.RunPicker) {
-      control = new window.RunPicker(this, leaf).build();
-      row.classList.add("cfg-edit__row--wide");
-    } else if (kind === "multi" && window.MultiValueField) {
-      control = new window.MultiValueField(this, leaf, spec).build();
-      row.classList.add("cfg-edit__row--board");
-    } else if (choices) {
-      control = this._choiceControl(leaf, choices);
-      row.classList.add("cfg-edit__row--choice");
-    } else if (!leaf.editable) {
-      control = this._textControl(leaf);
-      control.input.disabled = true;
-      control.input.classList.add("is-locked");
-      control.input.title = "not overridable from the command line";
-    } else if (leaf.type === "bool") {
-      control = this._switchControl(leaf);
-      row.classList.add("cfg-edit__row--bool");
-    } else if (leaf.type === "int" || leaf.type === "float") {
-      control = new window.NumberField(this, leaf, short, kind === "number" ? spec : null).build();
-      row.classList.add("cfg-edit__row--num");
-    } else {
-      control = this._textControl(leaf);
-    }
-
+    const control = this._resolveControl(leaf, short, row);
     row.appendChild(control.el);
+
     this.controls[leaf.path] = { leaf, reset: control.reset, input: control.input };
     this.states.push({ leaf, row, sectionKey: sectionKey !== undefined ? sectionKey : this._section, pinned });
     return row;
@@ -1034,7 +1047,7 @@ class ConfigForm {
   }
 
   _setActiveSection(key) {
-    const target = this.sections.find((section) => section.key === key);
+    const target       = this.sections.find((section) => section.key === key);
     this.activeSection = (target || this.sections[0]).key;
 
     this.sections.forEach((section) => {
@@ -1061,17 +1074,16 @@ class ConfigForm {
 
     this.states.forEach(({ leaf, row }) => {
       const matches = !searching || leaf.path.toLowerCase().includes(this.query);
-      row.hidden = !matches || row.dataset.gated === "1";
+      row.hidden    = !matches || row.dataset.gated === "1";
     });
 
     let anyVisible = false;
     this.sections.forEach((section) => {
-      const hasRows = this.states.some(({ row, sectionKey }) => sectionKey === section.key && !row.hidden);
-      const single  = this.config && this.config.layout && this.config.layout.mode === "single";
-      const show    = searching ? hasRows : (single || section.key === this.activeSection);
-
+      const hasRows     = this.states.some(({ row, sectionKey }) => sectionKey === section.key && !row.hidden);
+      const single      = this.config && this.config.layout && this.config.layout.mode === "single";
+      const show        = searching ? hasRows : (single || section.key === this.activeSection);
       section.el.hidden = !show;
-      anyVisible = anyVisible || (show && (!searching || hasRows));
+      anyVisible        = anyVisible || (show && (!searching || hasRows));
     });
 
     if (this.nomatchEl) this.nomatchEl.hidden = !searching || anyVisible;
@@ -1085,10 +1097,58 @@ class ConfigForm {
 
     this.sections.forEach((section) => {
       if (!section.badge) return;
-      const total = counts.get(section.key) || 0;
-      section.badge.hidden = total === 0;
+      const total               = counts.get(section.key) || 0;
+      section.badge.hidden      = total === 0;
       section.badge.textContent = total ? `${total}` : "";
     });
+  }
+
+  _buildSectionNav(section, record, nav) {
+    const button     = document.createElement("button");
+    button.type      = "button";
+    button.className = "secnav__item";
+
+    const badge     = document.createElement("span");
+    badge.className = "edit-badge";
+    badge.hidden    = true;
+
+    button.innerHTML = `<span class="secnav__name">${section.title}</span>`;
+    button.appendChild(badge);
+    button.addEventListener("click", () => this._navigate(record.key));
+
+    record.navBtn = button;
+    record.badge  = badge;
+    nav.appendChild(button);
+  }
+
+  _buildSection(section, layout, nav) {
+    this._section = section.key;
+
+    const el           = document.createElement("section");
+    el.className       = "launch-section";
+    el.dataset.section = section.key;
+
+    const title       = document.createElement("h3");
+    title.className   = "launch-section__title";
+    title.textContent = section.title;
+    el.appendChild(title);
+
+    const body     = document.createElement("div");
+    body.className = "launch-section__body";
+    el.appendChild(body);
+
+    if (section.panels === null) {
+      body.appendChild(this._buildPins(layout.essentials.map((entry) => this.byPath.get(entry.path))));
+    } else {
+      section.panels.forEach((panel) => {
+        const built = this._buildPanel(panel);
+        if (built) body.appendChild(built);
+      });
+    }
+
+    const record = { key: section.key, title: section.title, el, navBtn: null, badge: null };
+    if (layout.mode === "sections") this._buildSectionNav(section, record, nav);
+    return record;
   }
 
   _renderLayout(host, cfg) {
@@ -1112,51 +1172,8 @@ class ConfigForm {
     layout.sections.forEach((section) => declared.push(section));
 
     declared.forEach((section) => {
-      this._section = section.key;
-
-      const el         = document.createElement("section");
-      el.className     = "launch-section";
-      el.dataset.section = section.key;
-
-      const title       = document.createElement("h3");
-      title.className   = "launch-section__title";
-      title.textContent = section.title;
-      el.appendChild(title);
-
-      const body     = document.createElement("div");
-      body.className = "launch-section__body";
-      el.appendChild(body);
-
-      if (section.panels === null) {
-        body.appendChild(this._buildPins(layout.essentials.map((entry) => this.byPath.get(entry.path))));
-      } else {
-        section.panels.forEach((panel) => {
-          const built = this._buildPanel(panel);
-          if (built) body.appendChild(built);
-        });
-      }
-
-      const record = { key: section.key, title: section.title, el, navBtn: null, badge: null };
-
-      if (layout.mode === "sections") {
-        const button     = document.createElement("button");
-        button.type      = "button";
-        button.className = "secnav__item";
-
-        const badge     = document.createElement("span");
-        badge.className = "edit-badge";
-        badge.hidden    = true;
-
-        button.innerHTML = `<span class="secnav__name">${section.title}</span>`;
-        button.appendChild(badge);
-        button.addEventListener("click", () => this._navigate(record.key));
-
-        record.navBtn = button;
-        record.badge  = badge;
-        nav.appendChild(button);
-      }
-
-      main.appendChild(el);
+      const record = this._buildSection(section, layout, nav);
+      main.appendChild(record.el);
       this.sections.push(record);
     });
 

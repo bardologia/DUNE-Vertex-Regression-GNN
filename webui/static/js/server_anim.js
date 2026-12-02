@@ -1,9 +1,9 @@
 "use strict";
 
 class ServerScene extends CanvasBase {
-
   constructor(canvas) {
     super(canvas);
+
     this.t     = 0;
     this.frame = 0;
     this.ink   = "90, 104, 120";
@@ -35,10 +35,6 @@ class ServerScene extends CanvasBase {
     if (REDUCED_MOTION && this.units) this._draw();
   }
 
-  _makeUnit(key, label, v) {
-    return { key, label, v, target: v, bars: Array.from({ length: this.barsMax }, () => v), fanA: Math.random() * 6, alert: 0, hot: false };
-  }
-
   feed(sys) {
     const cpu  = sys.cpu || {};
     const mem  = sys.mem || {};
@@ -57,6 +53,7 @@ class ServerScene extends CanvasBase {
       const old  = new Map(this.units.map((u) => [u.key, u]));
       this.units = defs.map((d) => old.get(d.key) || this._makeUnit(d.key, d.label, d.target));
     }
+
     defs.forEach((d, i) => {
       const u  = this.units[i];
       u.label  = d.label;
@@ -78,21 +75,8 @@ class ServerScene extends CanvasBase {
     }
   }
 
-  _tint(level) {
-    return level >= 2 ? this.red : level === 1 ? this.amber : this.blue;
-  }
-
-  _draw() {
-    const ctx = this.ctx;
-    const w   = this.w;
-    const h   = this.h;
-    ctx.clearRect(0, 0, w, h);
-
-    const rackX = w * 0.42;
-    const rackW = w * 0.55;
-    this._rack(ctx, rackX, 10, rackW, h - 20);
-    this._wave(ctx, 6, 8, rackX - 22, h * 0.52);
-    this._lanes(ctx, 6, rackX - 14, h);
+  _makeUnit(key, label, v) {
+    return { key, label, v, target: v, bars: Array.from({ length: this.barsMax }, () => v), fanA: Math.random() * 6, alert: 0, hot: false };
   }
 
   _rack(ctx, rx, ry, rw, rh) {
@@ -109,19 +93,37 @@ class ServerScene extends CanvasBase {
     this.units.forEach((u, i) => this._unit(ctx, u, rx, ry + i * (uh + gap), rw, uh));
   }
 
+  _unitFan(ctx, u, ux, uw, uh, cy) {
+    const fx = ux + uw - 15;
+    const fr = Math.min(7.5, uh * 0.3);
+
+    ctx.strokeStyle = u.hot ? `rgba(${this.red}, 0.55)` : `rgba(${this.ink}, 0.4)`;
+    ctx.beginPath();
+    ctx.arc(fx, cy, fr, 0, Math.PI * 2);
+    ctx.stroke();
+
+    for (let s = 0; s < 3; s++) {
+      const a = u.fanA + (s * Math.PI * 2) / 3;
+      ctx.beginPath();
+      ctx.moveTo(fx, cy);
+      ctx.lineTo(fx + Math.cos(a) * fr * 0.85, cy + Math.sin(a) * fr * 0.85);
+      ctx.stroke();
+    }
+  }
+
   _unit(ctx, u, ux, uy, uw, uh) {
     const tint = u.alert ? this._tint(u.alert) : this.blue;
+    const cy   = uy + uh / 2;
 
     ctx.strokeStyle = u.alert ? `rgba(${tint}, 0.5)` : `rgba(${this.ink}, 0.3)`;
     ctx.lineWidth   = 1;
     this._round(ctx, ux, uy, uw, uh, 3);
     ctx.stroke();
 
-    const cy = uy + uh / 2;
-
     let led = Math.sin(this.t * (2 + u.v * 9) + u.fanA * 3) > -0.3 ? 0.9 : 0.3;
     if (u.alert === 1) led = 0.9;
-    if (u.alert >= 2) led = 0.5 + 0.5 * Math.sin(this.t * 10);
+    if (u.alert >= 2)  led = 0.5 + 0.5 * Math.sin(this.t * 10);
+
     ctx.beginPath();
     ctx.arc(ux + 10, cy, 2.6, 0, Math.PI * 2);
     ctx.fillStyle = `rgba(${tint}, ${led})`;
@@ -137,7 +139,7 @@ class ServerScene extends CanvasBase {
     const bx1 = ux + uw - 54;
     const bw  = (bx1 - bx0) / u.bars.length;
     u.bars.forEach((v, k) => {
-      const bh = Math.max(1.5, v * (uh - 9));
+      const bh      = Math.max(1.5, v * (uh - 9));
       ctx.fillStyle = `rgba(${u.alert ? tint : this.blue}, ${0.18 + 0.6 * v})`;
       ctx.fillRect(bx0 + k * bw, uy + uh - 4.5 - bh, bw - 2, bh);
     });
@@ -146,19 +148,33 @@ class ServerScene extends CanvasBase {
     ctx.fillStyle = `rgba(${this.ink}, 0.85)`;
     ctx.fillText(`${Math.round(u.v * 100)}%`, ux + uw - 29, cy + 0.5);
 
-    const fx = ux + uw - 15;
-    const fr = Math.min(7.5, uh * 0.3);
-    ctx.strokeStyle = u.hot ? `rgba(${this.red}, 0.55)` : `rgba(${this.ink}, 0.4)`;
+    this._unitFan(ctx, u, ux, uw, uh, cy);
+  }
+
+  _wavePath(ctx, x0, x1, gy0, gh, tint) {
+    const d = this.wave;
+    if (d.length < 2) return;
+
+    const step = (x1 - x0) / (this.waveMax - 1);
+    const sx   = x1 - (d.length - 1) * step;
+
     ctx.beginPath();
-    ctx.arc(fx, cy, fr, 0, Math.PI * 2);
+    d.forEach((v, i) => {
+      const x = sx + i * step;
+      const y = gy0 + gh - v * gh;
+      if (i === 0) ctx.moveTo(x, y);
+      else         ctx.lineTo(x, y);
+    });
+
+    ctx.strokeStyle = `rgba(${this.alert ? tint : this.blue}, 0.9)`;
+    ctx.lineWidth   = 1.4;
     ctx.stroke();
-    for (let s = 0; s < 3; s++) {
-      const a = u.fanA + (s * Math.PI * 2) / 3;
-      ctx.beginPath();
-      ctx.moveTo(fx, cy);
-      ctx.lineTo(fx + Math.cos(a) * fr * 0.85, cy + Math.sin(a) * fr * 0.85);
-      ctx.stroke();
-    }
+
+    ctx.lineTo(x1, gy0 + gh);
+    ctx.lineTo(sx, gy0 + gh);
+    ctx.closePath();
+    ctx.fillStyle = `rgba(${this.alert ? tint : this.blue}, 0.12)`;
+    ctx.fill();
   }
 
   _wave(ctx, x0, y0, x1, y1) {
@@ -169,6 +185,7 @@ class ServerScene extends CanvasBase {
     ctx.textAlign    = "left";
     ctx.fillStyle    = `rgba(${this.ink}, 0.5)`;
     ctx.fillText("cpu load", x0 + 2, y0);
+
     ctx.textAlign = "right";
     ctx.fillStyle = this.alert ? `rgba(${tint}, 0.85)` : `rgba(${this.ink}, 0.7)`;
     ctx.fillText(`${Math.round(this.load * 100)}%`, x1 - 2, y0);
@@ -186,26 +203,7 @@ class ServerScene extends CanvasBase {
       ctx.stroke();
     });
 
-    const d = this.wave;
-    if (d.length < 2) return;
-
-    const step = (x1 - x0) / (this.waveMax - 1);
-    const sx   = x1 - (d.length - 1) * step;
-    ctx.beginPath();
-    d.forEach((v, i) => {
-      const x = sx + i * step;
-      const y = gy0 + gh - v * gh;
-      if (i === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-    });
-    ctx.strokeStyle = `rgba(${this.alert ? tint : this.blue}, 0.9)`;
-    ctx.lineWidth   = 1.4;
-    ctx.stroke();
-    ctx.lineTo(x1, gy0 + gh);
-    ctx.lineTo(sx, gy0 + gh);
-    ctx.closePath();
-    ctx.fillStyle = `rgba(${this.alert ? tint : this.blue}, 0.12)`;
-    ctx.fill();
+    this._wavePath(ctx, x0, x1, gy0, gh, tint);
   }
 
   _lanes(ctx, x0, x1, h) {
@@ -237,21 +235,38 @@ class ServerScene extends CanvasBase {
     });
   }
 
+  _tint(level) {
+    return level >= 2 ? this.red : level === 1 ? this.amber : this.blue;
+  }
+
   _round(ctx, x, y, w, h, r) {
     ctx.beginPath();
     ctx.moveTo(x + r, y);
-    ctx.arcTo(x + w, y, x + w, y + h, r);
-    ctx.arcTo(x + w, y + h, x, y + h, r);
-    ctx.arcTo(x, y + h, x, y, r);
-    ctx.arcTo(x, y, x + w, y, r);
+    ctx.arcTo(x + w, y,     x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x,     y + h, r);
+    ctx.arcTo(x,     y + h, x,     y,     r);
+    ctx.arcTo(x,     y,     x + w, y,     r);
     ctx.closePath();
+  }
+
+  _draw() {
+    const ctx = this.ctx;
+    const w   = this.w;
+    const h   = this.h;
+    ctx.clearRect(0, 0, w, h);
+
+    const rackX = w * 0.42;
+    const rackW = w * 0.55;
+    this._rack(ctx, rackX, 10, rackW, h - 20);
+    this._wave(ctx, 6, 8, rackX - 22, h * 0.52);
+    this._lanes(ctx, 6, rackX - 14, h);
   }
 
   _loop() {
     this.t     += 0.016;
     this.frame += 1;
+    this.load  += (this.loadTarget - this.load) * 0.05;
 
-    this.load += (this.loadTarget - this.load) * 0.05;
     this.units.forEach((u) => {
       u.v    += (u.target - u.v) * 0.06;
       u.fanA += 0.016 * (1.5 + u.v * 14 + (u.hot ? 5 : 0));
@@ -261,6 +276,7 @@ class ServerScene extends CanvasBase {
       this.wave.push(Math.max(0, Math.min(1, this.load + (Math.random() - 0.5) * 0.05)));
       if (this.wave.length > this.waveMax) this.wave.shift();
     }
+
     if (this.frame % 7 === 0) {
       this.units.forEach((u) => {
         u.bars.push(Math.max(0.04, Math.min(1, u.v + (Math.random() - 0.5) * 0.25)));

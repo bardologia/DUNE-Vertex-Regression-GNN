@@ -10,18 +10,20 @@ window.apiGet = async function (url) {
 
 window.apiPost = async function (url, body) {
   const response = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body || {}),
+    method  : "POST",
+    headers : { "Content-Type": "application/json" },
+    body    : JSON.stringify(body || {}),
   });
   return response.json();
 };
 
 let toastTimer = null;
+
 window.toast = function (message, kind) {
-  const element = document.getElementById("toast");
+  const element       = document.getElementById("toast");
   element.textContent = message;
-  element.className = "toast is-show" + (kind ? ` is-${kind}` : "");
+  element.className   = "toast is-show" + (kind ? ` is-${kind}` : "");
+
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
     element.className = "toast";
@@ -30,13 +32,16 @@ window.toast = function (message, kind) {
 
 window.formatBytes = function (value) {
   if (!value && value !== 0) return "-";
+
   const units = ["B", "KB", "MB", "GB", "TB"];
-  let amount = value;
-  let unit = 0;
+  let amount  = value;
+  let unit    = 0;
+
   while (amount >= 1024 && unit < units.length - 1) {
     amount /= 1024;
-    unit += 1;
+    unit   += 1;
   }
+
   return `${amount.toFixed(amount >= 100 || unit === 0 ? 0 : 1)} ${units[unit]}`;
 };
 

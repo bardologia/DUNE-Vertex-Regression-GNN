@@ -3,32 +3,19 @@
 class LaunchPanel extends ConfigForm {
   constructor(refs) {
     super();
-    this.refs      = refs;
-    this.key       = null;
-    this.script    = null;
-    this.cmdEl     = null;
+
+    this.refs       = refs;
+    this.key        = null;
+    this.script     = null;
+    this.cmdEl      = null;
     this.manifestEl = null;
-    this.launchBtn = null;
-    this.active    = false;
-    this.launching = false;
-    this.loadSeq   = 0;
+    this.launchBtn  = null;
+    this.active     = false;
+    this.launching  = false;
+    this.loadSeq    = 0;
+
     this._wireTabs();
     this._wireKeys();
-  }
-
-  _resetState() {
-    this.dirty         = {};
-    this.controls      = {};
-    this.states        = [];
-    this.gates         = [];
-    this.sections      = [];
-    this.byPath        = new Map();
-    this.activeSection = null;
-    this.query         = "";
-    this.modelFamilies = null;
-    this.layoutEl      = null;
-    this.nomatchEl     = null;
-    this.countEl       = null;
   }
 
   _wireTabs() {
@@ -59,11 +46,19 @@ class LaunchPanel extends ConfigForm {
     document.getElementById("launch-source").classList.toggle("is-active", pane === "source");
   }
 
-  async _awaitCatalog() {
-    for (let attempt = 0; attempt < 60; attempt++) {
-      if (window.scriptCatalog && window.scriptCatalog.loaded) return;
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
+  _resetState() {
+    this.dirty         = {};
+    this.controls      = {};
+    this.states        = [];
+    this.gates         = [];
+    this.sections      = [];
+    this.byPath        = new Map();
+    this.activeSection = null;
+    this.query         = "";
+    this.modelFamilies = null;
+    this.layoutEl      = null;
+    this.nomatchEl     = null;
+    this.countEl       = null;
   }
 
   _renderSkeleton() {
@@ -81,14 +76,15 @@ class LaunchPanel extends ConfigForm {
       block.className = "launch-skeleton__panel";
       wall.appendChild(block);
     }
+
     this.refs.config.appendChild(wall);
   }
 
-  _renderHead(script) {
-    this.refs.kicker.textContent  = `${script.category} · ${script.file}`;
-    this.refs.title.textContent   = script.label;
-    this.refs.purpose.textContent = script.purpose;
-    this._renderFacts();
+  async _awaitCatalog() {
+    for (let attempt = 0; attempt < 60; attempt++) {
+      if (window.scriptCatalog && window.scriptCatalog.loaded) return;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
   }
 
   _renderFacts() {
@@ -97,7 +93,7 @@ class LaunchPanel extends ConfigForm {
 
     const facts = [["entry config", this.script.has_config ? this.script.config_class : "none"]];
     if (this.config) {
-      facts.push(["fields", String(this.config.leaves.length)]);
+      facts.push(["fields",   String(this.config.leaves.length)]);
       facts.push(["sections", String(this.sections.length)]);
     }
 
@@ -111,10 +107,14 @@ class LaunchPanel extends ConfigForm {
     });
   }
 
-  _renderRail() {
-    const host     = this.refs.rail;
-    host.innerHTML = "";
+  _renderHead(script) {
+    this.refs.kicker.textContent  = `${script.category} · ${script.file}`;
+    this.refs.title.textContent   = script.label;
+    this.refs.purpose.textContent = script.purpose;
+    this._renderFacts();
+  }
 
+  _buildInterpreterBlock() {
     const interpreters = (window.scriptCatalog && window.scriptCatalog.interpreters) || [];
     const preferred    = window.scriptCatalog && window.scriptCatalog.preferred;
 
@@ -125,6 +125,7 @@ class LaunchPanel extends ConfigForm {
     const select     = document.createElement("select");
     select.className = "run-select";
     select.id        = "launch-interpreter";
+
     interpreters.forEach((entry) => {
       const option       = document.createElement("option");
       option.value       = entry.path;
@@ -132,8 +133,12 @@ class LaunchPanel extends ConfigForm {
       if (entry.path === preferred) option.selected = true;
       select.appendChild(option);
     });
-    interpreter.appendChild(select);
 
+    interpreter.appendChild(select);
+    return interpreter;
+  }
+
+  _buildCommandBlock() {
     const command     = document.createElement("div");
     command.className = "rail-block";
 
@@ -152,16 +157,23 @@ class LaunchPanel extends ConfigForm {
     const code     = document.createElement("code");
     code.className = "rail-command";
     this.cmdEl     = code;
+
     command.appendChild(commandHead);
     command.appendChild(code);
+    return command;
+  }
+
+  _renderRail() {
+    const host     = this.refs.rail;
+    host.innerHTML = "";
 
     const manifest     = document.createElement("div");
     manifest.className = "rail-block";
     manifest.innerHTML = `<span class="rail-block__label">Overrides</span>`;
 
-    const list       = document.createElement("div");
-    list.className   = "rail-manifest";
-    this.manifestEl  = list;
+    const list      = document.createElement("div");
+    list.className  = "rail-manifest";
+    this.manifestEl = list;
     manifest.appendChild(list);
 
     const actions     = document.createElement("div");
@@ -170,18 +182,18 @@ class LaunchPanel extends ConfigForm {
     const launch     = document.createElement("button");
     launch.className = "btn btn--primary rail-launch";
     launch.addEventListener("click", () => this._launch());
-    this.launchBtn = launch;
+    this.launchBtn   = launch;
     actions.appendChild(launch);
 
-    host.appendChild(interpreter);
-    host.appendChild(command);
+    host.appendChild(this._buildInterpreterBlock());
+    host.appendChild(this._buildCommandBlock());
     host.appendChild(manifest);
     host.appendChild(actions);
     this._refresh();
   }
 
   async _renderSource(key) {
-    const code = this.refs.source;
+    const code       = this.refs.source;
     code.textContent = "loading...";
     code.removeAttribute("data-highlighted");
 
@@ -257,14 +269,14 @@ class LaunchPanel extends ConfigForm {
     let text = `${label} ${this.script.file}`;
     Object.entries(this.dirty).forEach(([path, value]) => {
       const rendered = /^[\w@%+=:,./-]+$/.test(value) ? value : `'${String(value).replace(/'/g, `'\\''`)}'`;
-      text += ` --${path} ${rendered}`;
+      text          += ` --${path} ${rendered}`;
     });
     return text;
   }
 
   _renderManifest() {
     this.manifestEl.innerHTML = "";
-    const entries = Object.entries(this.dirty);
+    const entries             = Object.entries(this.dirty);
 
     if (!entries.length) {
       const empty       = document.createElement("p");
@@ -275,9 +287,9 @@ class LaunchPanel extends ConfigForm {
     }
 
     entries.forEach(([path, value]) => {
-      const control = this.controls[path];
-      const item    = document.createElement("button");
-      item.type     = "button";
+      const control  = this.controls[path];
+      const item     = document.createElement("button");
+      item.type      = "button";
       item.className = "rail-override";
       item.title     = "Remove override";
       item.innerHTML =
@@ -292,7 +304,7 @@ class LaunchPanel extends ConfigForm {
   _refresh() {
     const count = Object.keys(this.dirty).length;
 
-    if (this.cmdEl)   this.cmdEl.textContent = this._commandText();
+    if (this.cmdEl)   this.cmdEl.textContent   = this._commandText();
     if (this.countEl) this.countEl.textContent = count ? `${count} override${count > 1 ? "s" : ""}` : "all defaults";
 
     if (this.launchBtn) {
@@ -310,23 +322,44 @@ class LaunchPanel extends ConfigForm {
   async _launch() {
     if (!this.script || this.launching) return;
 
-    const interpreter = document.getElementById("launch-interpreter").value;
-
-    this.launching = true;
+    const interpreter       = document.getElementById("launch-interpreter").value;
+    this.launching          = true;
     this.launchBtn.disabled = true;
+
     try {
       const result = await window.apiPost("/api/launch", { script: this.script.key, overrides: { ...this.dirty }, interpreter });
       if (!result.ok) {
         window.toast(result.error || "Launch failed", "error");
         return;
       }
+
       window.toast(`Launched ${this.script.label} (pid ${result.pid})`, "ok");
       if (window.consolePanel) window.consolePanel.focusPid = result.pid;
       window.router.go("console");
     } finally {
-      this.launching = false;
+      this.launching          = false;
       this.launchBtn.disabled = false;
     }
+  }
+
+  async _loadConfig(key, seq) {
+    const cfg = await window.apiGet(`/api/scripts/${key}/config`);
+    if (seq !== this.loadSeq) return;
+    if (!cfg.ok) {
+      this._renderConfigError(cfg.error || "could not resolve configuration");
+      return;
+    }
+
+    this.config = cfg;
+
+    if (this._usesModelPanels(cfg)) {
+      const models = await window.apiGet("/api/models").catch(() => ({}));
+      if (seq !== this.loadSeq) return;
+      this.modelFamilies = (models && models.families) || [];
+    }
+
+    this._renderConfig(cfg);
+    this._refresh();
   }
 
   leave() {
@@ -346,10 +379,11 @@ class LaunchPanel extends ConfigForm {
       return;
     }
 
-    const seq = ++this.loadSeq;
+    const seq   = ++this.loadSeq;
     this.key    = key;
     this.script = null;
     this.config = null;
+
     this._resetState();
     this.activeSection = section || null;
     this._renderSkeleton();
@@ -375,22 +409,7 @@ class LaunchPanel extends ConfigForm {
       return;
     }
 
-    const cfg = await window.apiGet(`/api/scripts/${key}/config`);
-    if (seq !== this.loadSeq) return;
-    if (!cfg.ok) {
-      this._renderConfigError(cfg.error || "could not resolve configuration");
-      return;
-    }
-    this.config = cfg;
-
-    if (this._usesModelPanels(cfg)) {
-      const models = await window.apiGet("/api/models").catch(() => ({}));
-      if (seq !== this.loadSeq) return;
-      this.modelFamilies = (models && models.families) || [];
-    }
-
-    this._renderConfig(cfg);
-    this._refresh();
+    await this._loadConfig(key, seq);
   }
 }
 
