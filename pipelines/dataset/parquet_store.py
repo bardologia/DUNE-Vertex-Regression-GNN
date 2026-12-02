@@ -170,6 +170,47 @@ class ParquetDatasetWriter:
 
         return source_path.name, sensor_x, sensor_y, sensor_z, light_vector
 
+    def _deduplicate_events(
+        self,
+        source_names : Sequence[str],
+        target_array : np.ndarray,
+        light_matrix : np.ndarray,
+    ) -> tuple[list[str], np.ndarray, np.ndarray]:
+        """Drops duplicate raw events sharing identical rounded vertices and photon counts.
+
+        Args:
+            source_names : Ordered raw CSV source filenames.
+            target_array : Base-event sensor-frame targets with shape ``(E, 3)``.
+            light_matrix : Base-event integer photon counts with shape ``(E, C)``.
+
+        Returns:
+            Deduplicated ``(source_names, target_array, light_matrix)`` preserving canonical order.
+        """
+        groups : dict[tuple[tuple[float, ...], bytes], list[int]] = {}
+        rounded                                                   = np.round(target_array, StoreLayout.reflection_decimals) + 0.0
+
+        for index in range(len(source_names)):
+            key = (tuple(float(value) for value in rounded[index]), light_matrix[index].tobytes())
+            groups.setdefault(key, []).append(index)
+
+        dropped_indices : set[int]  = set()
+        dropped_names   : list[str] = []
+        for indices in groups.values():
+            if len(indices) == 1:
+                continue
+            canonical = min(indices, key=lambda idx: (len(source_names[idx]), source_names[idx]))
+            for index in indices:
+                if index != canonical:
+                    dropped_indices.add(index)
+                    dropped_names.append(source_names[index])
+
+        if not dropped_indices:
+            return list(source_names), target_array, light_matrix
+
+        self.logger.warning(f"Dropped {len(dropped_names)} duplicate raw event(s) with identical vertex and photon counts: {', '.join(sorted(dropped_names))}")
+        kept = [index for index in range(len(source_names)) if index not in dropped_indices]
+        return [source_names[index] for index in kept], target_array[kept], light_matrix[kept]
+
     def build_octant_index(self, target_array: np.ndarray) -> list[tuple[int, str, int, int, int, float, float, float]]:
         """Expands unique base events across all distinct detector octant reflections.
 
@@ -295,6 +336,7 @@ class ParquetDatasetWriter:
 
         geometry_frame, geometry_hash            = self.build_canonical_geometry(discovered_files[0])
         source_names, target_array, light_matrix = self.read_all_events(discovered_files, geometry_hash, geometry_frame)
+        source_names, target_array, light_matrix = self._deduplicate_events(source_names, target_array, light_matrix)
         octant_rows                              = self.build_octant_index(target_array)
 
         self.write_parquet(geometry_frame, source_names, target_array, light_matrix, octant_rows)

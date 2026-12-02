@@ -102,3 +102,29 @@ def test_writer_refuses_a_raw_layout_with_other_bins(tmp_path: Path, sample_csv_
 
     with pytest.raises(ValueError, match="raw bins are not exactly"):
         ParquetDatasetWriter(raw_directory, tmp_path / "out", worker_count=1, logger=quiet_logger).run()
+
+
+def test_writer_deduplicates_identical_events_and_keeps_distinct_light(tmp_path: Path, sample_csv_dir: Path, quiet_logger: Logger) -> None:
+    raw_directory = tmp_path / "raw_dedup"
+    raw_directory.mkdir()
+
+    sources = sorted(sample_csv_dir.glob("*.csv"))[:2]
+    first   = sources[0]
+    second  = sources[1]
+
+    shutil.copy(first,  raw_directory / first.name)
+    shutil.copy(first,  raw_directory / f"{first.stem}(1).csv")
+    shutil.copy(second, raw_directory / second.name)
+
+    altered                 = pd.read_csv(first)
+    altered.loc[0, "ly_amount"] = altered.loc[0, "ly_amount"] + 1
+    altered.to_csv(raw_directory / f"{first.stem}_alt.csv", index=False)
+
+    store_dir = ParquetDatasetWriter(raw_directory, tmp_path / "out_dedup", worker_count=1, logger=quiet_logger).run()
+    names     = pa_parquet.read_table(store_dir / "events.parquet", columns=["source_filename"]).column("source_filename").to_pylist()
+
+    assert len(names) == 3
+    assert first.name in names
+    assert f"{first.stem}(1).csv" not in names
+    assert f"{first.stem}_alt.csv" in names
+    assert second.name in names
