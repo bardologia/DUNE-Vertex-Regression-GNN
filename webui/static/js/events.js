@@ -604,17 +604,20 @@ class EventExplorerPanel {
 
     let rows;
     if (detail.has_prediction) {
+      const scoredAxes = ["x", "y", "z"].filter((_, i) => detail.scored[i]).join(" · ") || "none";
+      const absError   = `<span class="ev-vec">${detail.error_xyz.map((value, i) => (detail.scored[i] ? this._fmt(value) : `${this._fmt(value)} (train)`)).join(" &middot; ")}</span>`;
       rows = [
-        ["true vertex (x y z)",       vector(detail.gt)],
-        ["prediction (x y z)",        vector(detail.pred)],
-        ["abs error (x y z)",         vector(detail.error_xyz)],
-        ["3D error",                  `<span class="ev-strong">${this._fmt(detail.error)} m</span>`],
-        ["error percentile",          `${(detail.error_rank * 100).toFixed(1)} % of split below`],
-        ["active sensors",            String(detail.n_active)],
-        ["total light",               this._fmt(detail.total_light)],
-        ["base event id",             String(detail.base_event_id)],
-        ["octant",                    octant],
-        ["split error mean / median", `${this._fmt(this.meta.error_mean)} / ${this._fmt(this.meta.error_median)} m`],
+        ["true vertex (x y z)",              vector(detail.gt)],
+        ["prediction (x y z)",               vector(detail.pred)],
+        ["abs error (x y z)",                absError],
+        ["held-out RMS error",               `<span class="ev-strong">${this._fmt(detail.error)} m</span>`],
+        ["scored axes",                      scoredAxes],
+        ["error percentile",                 `${(detail.error_rank * 100).toFixed(1)} % of split below`],
+        ["active sensors",                   String(detail.n_active)],
+        ["total light",                      this._fmt(detail.total_light)],
+        ["base event id",                    String(detail.base_event_id)],
+        ["octant",                           octant],
+        ["split held-out RMS mean / median", `${this._fmt(this.meta.error_mean)} / ${this._fmt(this.meta.error_median)} m`],
       ];
     } else {
       rows = [

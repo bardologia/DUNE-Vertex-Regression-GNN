@@ -129,10 +129,16 @@ class EventExplorer:
 
         Returns:
             Pair of array dictionary and metadata summary dictionary.
+
+        Raises:
+            ValueError : When the archive predates per-axis scored masks.
         """
         with np.load(cache, allow_pickle=False) as archive:
             CacheGeometryStamp.require(archive, cache, fingerprint)
             data = {key: archive[key] for key in archive.files}
+
+        if "scored" not in data:
+            raise ValueError(f"{cache} predates per-axis scored masks; delete it so the event explorer rebuilds the split cache.")
 
         error = data["error"]
         meta  = {
@@ -284,8 +290,9 @@ class EventExplorer:
             "n_active"       : data["n_active"].tolist(),
         }
         if meta["has_prediction"]:
-            payload["pred"]  = data["pred"].tolist()
-            payload["error"] = data["error"].tolist()
+            payload["pred"]   = data["pred"].tolist()
+            payload["error"]  = data["error"].tolist()
+            payload["scored"] = data["scored"].tolist()
         return payload
 
     def _run_detail(self, data: Mapping[str, np.ndarray], index: int) -> dict[str, Any]:
@@ -312,6 +319,7 @@ class EventExplorer:
             "pred"           : data["pred"][index].tolist(),
             "error"          : error,
             "error_xyz"      : data["error_xyz"][index].tolist(),
+            "scored"         : data["scored"][index].tolist(),
             "base_event_id"  : int(data["base_event_id"][index]),
             "signs"          : data["signs"][index].tolist(),
             "n_active"       : int(data["n_active"][index]),

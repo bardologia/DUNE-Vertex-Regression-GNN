@@ -243,7 +243,7 @@ class GradientSaliency:
         }
 
     def _accumulate_batch(self, data: Data, accumulators: MutableMapping[str, torch.Tensor], counters: MutableMapping[str, int]) -> None:
-        """Backpropagate squared error for one batch and accumulate node and edge scores.
+        """Backpropagate masked squared error over scored coordinates and accumulate node and edge scores.
 
         Args:
             data         : Collated PyG graph batch moved to the evaluation device.
@@ -255,7 +255,7 @@ class GradientSaliency:
         data.edge_attr.requires_grad_(True)
 
         predictions = self.model(data)
-        loss        = ((predictions - data.y) ** 2).sum(dim=1).sum()
+        loss        = (((predictions - data.y) ** 2) * data.scored).sum()
 
         self.model.zero_grad(set_to_none=True)
         loss.backward()

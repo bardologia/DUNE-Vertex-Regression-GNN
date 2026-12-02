@@ -30,6 +30,7 @@ class RenderSettings:
     subsample_seed        : int             = 0
     section_heading_level : int             = 2
     table_alignment       : tuple[str, ...] = ("left", "right", "right", "right", "right", "right")
+    breakdown_alignment   : tuple[str, ...] = ("left", "right", "right", "right", "right")
     overall_label         : str             = "overall"
 
 
@@ -136,7 +137,7 @@ class AnalysisPlots(FigureWriter):
         axis.set_ylabel(f"{y_axis} [{CoordinateAxes.unit}]")
         axis.set_zlabel(f"{z_axis} [{CoordinateAxes.unit}]")
         axis.set_title("Spatial distribution of the error on held-out coordinates")
-        figure.colorbar(scatter, ax=axis, shrink=AnalysisPlotStyle.colorbar_shrink, label=f"Error on held-out coordinates [{CoordinateAxes.unit}]")
+        figure.colorbar(scatter, ax=axis, shrink=AnalysisPlotStyle.colorbar_shrink, label=f"RMS error on held-out coordinates [{CoordinateAxes.unit}]")
         self._save(figure, IoNames.error_volume_figure)
 
     def run(self, predictions: torch.Tensor, targets: torch.Tensor, scored: torch.Tensor) -> list[str]:
@@ -153,7 +154,8 @@ class AnalysisPlots(FigureWriter):
         prediction_array = predictions.detach().cpu().numpy()
         target_array     = targets.detach().cpu().numpy()
         scored_array     = scored.detach().cpu().numpy()
-        distances        = np.sqrt((((prediction_array - target_array) ** 2) * scored_array).sum(axis=1))
+        scored_count     = np.maximum(scored_array.sum(axis=1), 1.0)
+        distances        = np.sqrt((((prediction_array - target_array) ** 2) * scored_array).sum(axis=1) / scored_count)
 
         self._predicted_vs_true(prediction_array, target_array, scored_array)
         self._residual_histograms(prediction_array, target_array, scored_array)
@@ -193,7 +195,7 @@ class AnalysisAnimations(FigureWriter):
         axis    = figure.add_subplot(projection="3d")
         scatter = axis.scatter(targets[:, 0], targets[:, 1], targets[:, 2], c=distances, cmap=AnalysisPlotStyle.colormap, s=AnalysisAnimationStyle.error_point_size, alpha=AnalysisPlotStyle.volume_alpha)
         self._label_volume(axis, "Error on held-out coordinates over the detector volume")
-        figure.colorbar(scatter, ax=axis, shrink=AnalysisPlotStyle.colorbar_shrink, label=f"Error on held-out coordinates [{CoordinateAxes.unit}]")
+        figure.colorbar(scatter, ax=axis, shrink=AnalysisPlotStyle.colorbar_shrink, label=f"RMS error on held-out coordinates [{CoordinateAxes.unit}]")
 
         self._spin(figure, axis, IoNames.rotating_error_animation)
 
@@ -229,7 +231,8 @@ class AnalysisAnimations(FigureWriter):
             List of generated animation filenames relative to the output directory.
         """
         prediction_array, target_array, scored_array = self._subsample(predictions.detach().cpu().numpy(), targets.detach().cpu().numpy(), scored.detach().cpu().numpy())
-        distances                                    = np.sqrt((((prediction_array - target_array) ** 2) * scored_array).sum(axis=1))
+        scored_count                                 = np.maximum(scored_array.sum(axis=1), 1.0)
+        distances                                    = np.sqrt((((prediction_array - target_array) ** 2) * scored_array).sum(axis=1) / scored_count)
 
         self._rotating_predictions(prediction_array, target_array)
         self._rotating_error(target_array, distances)
@@ -273,6 +276,19 @@ class AnalysisReport:
             "count"  : metrics["count"],
             **{f"count_{name}": metrics[f"count_{name}"] for name in CoordinateAxes.names},
         }, header=("Metric", "Value"))
+
+        breakdown_columns = ["Held-out axes", "Count", f"3D RMS [{unit}]", f"Euclidean mean [{unit}]", f"Euclidean median [{unit}]"]
+        breakdown         = MarkdownTable(breakdown_columns, align=RenderSettings.breakdown_alignment)
+        axis_count        = len(CoordinateAxes.names)
+
+        for count in range(1, axis_count + 1):
+            rms_key     = f"rms_3d_k{count}"
+            rms_cell    = f"{metrics[rms_key]:.4f}" if rms_key in metrics else None
+            mean_cell   = f"{metrics['euclidean_k3_mean']:.4f}"   if count == axis_count and "euclidean_k3_mean"   in metrics else None
+            median_cell = f"{metrics['euclidean_k3_median']:.4f}" if count == axis_count and "euclidean_k3_median" in metrics else None
+            breakdown.add_row(f"k = {count}", metrics[f"count_k{count}"], rms_cell, mean_cell, median_cell)
+
+        document.table(breakdown)
         document.paragraph("Each axis is scored only on the events whose coordinate on that axis lies on a lattice plane held out of training; rms_3d is the square root of the sum of the three per-axis mean squared errors.")
 
     def build(self, per_split_results: Mapping[str, Mapping[str, object]]) -> Path:

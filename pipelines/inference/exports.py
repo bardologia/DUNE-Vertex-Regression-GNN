@@ -256,14 +256,15 @@ class EventExportPipeline:
         Returns:
             Mapping of archive keys to NumPy arrays for the event-explorer cache.
         """
-        dataset, predictions, targets = self._predict_split(split_name)
-        base_dataset                  = dataset.base_dataset if isinstance(dataset, CachedGraphDataset) else dataset
-        axes                          = len(CoordinateAxes.names)
+        dataset, predictions, targets, scored = self._predict_split(split_name)
+        base_dataset                          = dataset.base_dataset if isinstance(dataset, CachedGraphDataset) else dataset
+        axes                                  = len(CoordinateAxes.names)
 
-        residual  = predictions - targets
-        error_xyz = np.abs(residual).astype(np.float32)
-        error     = np.linalg.norm(residual, axis=1).astype(np.float32)
-        sensors   = self._collect_split_sensors(split_name, base_dataset, axes)
+        residual     = predictions - targets
+        error_xyz    = np.abs(residual).astype(np.float32)
+        scored_count = np.maximum(scored.sum(axis=1), 1)
+        error        = np.sqrt((((residual ** 2) * scored).sum(axis=1)) / scored_count).astype(np.float32)
+        sensors      = self._collect_split_sensors(split_name, base_dataset, axes)
 
         return {
             "has_prediction" : np.array(True),
@@ -271,16 +272,17 @@ class EventExportPipeline:
             "pred"           : predictions,
             "error"          : error,
             "error_xyz"      : error_xyz,
+            "scored"         : scored,
             **sensors,
             **CacheGeometryStamp.payload(self.inference.store_geometry["geometry_fingerprint"]),
         }
 
-    def _predict_split(self, split_name: str) -> tuple[CachedGraphDataset | GraphDataset, np.ndarray, np.ndarray]:
-        """Run batched inference on one split and return dataset, predictions, and targets."""
-        dataset                 = self.inference.dataset_splits[split_name]
-        loader                  = GraphDataLoader(dataset, batch_size=self.inference.batch_size, shuffle=False)
-        predictions, targets, _ = self.inference.predictor.predict(loader)
-        return dataset, predictions.numpy().astype(np.float32), targets.numpy().astype(np.float32)
+    def _predict_split(self, split_name: str) -> tuple[CachedGraphDataset | GraphDataset, np.ndarray, np.ndarray, np.ndarray]:
+        """Run batched inference on one split and return dataset, predictions, targets, and scored mask."""
+        dataset                      = self.inference.dataset_splits[split_name]
+        loader                       = GraphDataLoader(dataset, batch_size=self.inference.batch_size, shuffle=False)
+        predictions, targets, scored = self.inference.predictor.predict(loader)
+        return dataset, predictions.numpy().astype(np.float32), targets.numpy().astype(np.float32), scored.numpy().astype(bool)
 
     def _collect_split_sensors(self, split_name: str, base_dataset: GraphDataset, axes: int) -> dict[str, np.ndarray]:
         """Collect per-event active sensor arrays and CSR offsets for one split.

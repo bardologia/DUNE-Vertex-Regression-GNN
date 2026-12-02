@@ -1,12 +1,17 @@
 import json
 from pathlib import Path
 
+import numpy as np
+import torch
+from torch                import nn
+from torch_geometric.data import Data
+
 from configuration                import DatasetConfig, TrainEntryConfig
 from configuration.explainability import FeatureImportanceConfig
 from pipelines.dataset            import FeatureLayout
-from pipelines.explainability     import FeatureImportancePipeline
+from pipelines.explainability     import EvaluationGraphTensors, FeatureImportancePipeline, GradientSaliency
 from pipelines.training           import TrainingPipeline
-from tools.monitoring             import Logger
+from tools.monitoring             import Logger, NullLogger
 
 
 def _train_small_run(parquet_store: Path, runs_dir: Path) -> Path:
@@ -92,3 +97,63 @@ def test_feature_importance_pipeline_outputs(parquet_store: Path, tmp_path: Path
     kernel_shap = payload["analysis"]["kernel_shap"]
     assert len(kernel_shap["node"]) == 17
     assert all(abs(kernel_shap["completeness"][axis] - 1.0) < 0.1 for axis in ("x", "y", "z"))
+
+
+class _TinyEdgeGraphModel(nn.Module):
+
+    def __init__(self, node_features: int, edge_features: int) -> None:
+        super().__init__()
+        self.node_projection = nn.Linear(node_features, 3)
+        self.edge_projection = nn.Linear(edge_features, 3)
+
+    def forward(self, data: Data) -> torch.Tensor:
+        batch_size   = int(data.batch.max().item()) + 1
+        node_out     = self.node_projection(data.x)
+        edge_out     = self.edge_projection(data.edge_attr)
+        edge_batch   = data.batch[data.edge_index[0]]
+        output       = torch.zeros((batch_size, 3), dtype=node_out.dtype, device=node_out.device)
+        output.index_add_(0, data.batch, node_out)
+        output.index_add_(0, edge_batch, edge_out)
+        return output
+
+
+def _synthetic_graph(y: torch.Tensor, scored: torch.Tensor) -> Data:
+    return Data(
+        x          = torch.tensor([[1.0, 2.0, -0.5, 0.25], [0.5, -1.0, 1.5, 0.75]], dtype=torch.float32),
+        edge_index = torch.tensor([[0, 1], [1, 0]], dtype=torch.long),
+        edge_attr  = torch.tensor([[0.4, -0.2, 0.8], [-0.3, 0.6, 0.1]], dtype=torch.float32),
+        y          = y.clone(),
+        scored     = scored.clone(),
+    )
+
+
+def test_gradient_saliency_ignores_unscored_targets() -> None:
+    torch.manual_seed(0)
+    model = _TinyEdgeGraphModel(node_features=4, edge_features=3)
+    model.eval()
+
+    y_first       = torch.tensor([[0.2, -0.4, 0.6]], dtype=torch.float32)
+    y_second      = torch.tensor([[-0.5, 0.3, 0.1]], dtype=torch.float32)
+    scored_first  = torch.tensor([[True, False, True]], dtype=torch.bool)
+    scored_second = torch.tensor([[False, True, False]], dtype=torch.bool)
+
+    base_graphs     = [_synthetic_graph(y_first, scored_first), _synthetic_graph(y_second, scored_second)]
+    unscored_graphs = [
+        _synthetic_graph(y_first  + torch.tensor([[0.0, 100.0, 0.0]],   dtype=torch.float32), scored_first),
+        _synthetic_graph(y_second + torch.tensor([[100.0, 0.0, -50.0]], dtype=torch.float32), scored_second),
+    ]
+    scored_graphs = [
+        _synthetic_graph(y_first  + torch.tensor([[10.0, 0.0, 0.0]], dtype=torch.float32), scored_first),
+        _synthetic_graph(y_second + torch.tensor([[0.0, 10.0, 0.0]], dtype=torch.float32), scored_second),
+    ]
+
+    logger            = Logger(log_dir="", name="saliency", level="ERROR")
+    base_saliency     = GradientSaliency(model, "cpu", EvaluationGraphTensors(base_graphs,     batch_size=2, max_events=0, logger=NullLogger()).prepare(), logger).run()
+    unscored_saliency = GradientSaliency(model, "cpu", EvaluationGraphTensors(unscored_graphs, batch_size=2, max_events=0, logger=NullLogger()).prepare(), logger).run()
+    scored_saliency   = GradientSaliency(model, "cpu", EvaluationGraphTensors(scored_graphs,   batch_size=2, max_events=0, logger=NullLogger()).prepare(), logger).run()
+
+    for key in ("node_saliency", "node_input_times_grad", "edge_saliency", "edge_input_times_grad"):
+        assert np.array_equal(base_saliency[key], unscored_saliency[key])
+
+    assert not np.allclose(base_saliency["node_saliency"], scored_saliency["node_saliency"])
+    assert not np.allclose(base_saliency["edge_saliency"], scored_saliency["edge_saliency"])

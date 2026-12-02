@@ -145,6 +145,34 @@ class InferenceMetrics:
 
         return results
 
+    def _by_held_axes(self, difference: torch.Tensor, scored: torch.Tensor) -> dict[str, float | int]:
+        """Break down event counts, 3D RMS error, and exact 3D Euclidean error by held-out axis count.
+
+        Args:
+            difference : Residual tensor ``predictions - targets`` in physical units.
+            scored     : Boolean mask selecting held-out coordinates per axis.
+
+        Returns:
+            Mapping of flat scalar metrics keyed by held-out axis count ``k``.
+        """
+        axis_count = len(CoordinateAxes.names)
+        held_count = scored.sum(dim=1)
+        results    : dict[str, float | int] = {}
+
+        for count in range(1, axis_count + 1):
+            mask                       = held_count == count
+            results[f"count_k{count}"] = int(mask.sum().item())
+
+            if mask.any() and (scored[mask].sum(dim=0) > 0).all():
+                results[f"rms_3d_k{count}"] = CoordinateErrors().update(difference[mask], scored[mask]).results()["rms_3d"]
+
+            if count == axis_count and mask.any():
+                norms                          = torch.linalg.norm(difference[mask], dim=1)
+                results["euclidean_k3_mean"]   = float(norms.mean().item())
+                results["euclidean_k3_median"] = float(norms.median().item())
+
+        return results
+
     def display(self, stage: str, results: Mapping[str, float | int]) -> None:
         """Log a formatted coordinate metric table and 3D RMS summary.
 
@@ -204,6 +232,7 @@ class InferenceMetrics:
             "bias"         : float(pooled.mean().item()),
         }
         results.update(self._per_coordinate(difference, targets, scored))
+        results.update(self._by_held_axes(difference, scored))
 
         if self.tracker is not None:
             self.tracker.log_metrics(f"inference_{stage}", results, step=0)
