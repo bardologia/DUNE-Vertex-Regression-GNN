@@ -1,21 +1,28 @@
+"""CLI entry point for single-model DUNE-GNN training and optional preflight probes."""
+
+from __future__ import annotations
+
+from collections.abc import Set
+from pathlib         import Path
+
 from _bootstrap import EnvironmentPinner
 
-EnvironmentPinner.pin()
-
-from pathlib import Path
-
-from configuration.entry             import TrainEntryConfig
-from configuration.shared            import IoNames
-from tools.runtime.config_cli        import ConfigCli
-from pipelines.shared                import PretrainPreflight
-from pipelines.training              import TrainingPipeline
+from configuration.entry      import TrainEntryConfig
+from configuration.shared     import IoNames
+from pipelines.shared         import PretrainPreflight
+from pipelines.training       import TrainingPipeline
+from tools.runtime.config_cli import ConfigCli
 
 
 class TrainEntry:
-    def __init__(self):
-        self.config = TrainEntryConfig()
+    """Entry point orchestrating preflight probes and end-to-end model training."""
 
-    def _preflight(self, explicit_paths):
+    def __init__(self) -> None:
+        """Initialize the training entry point."""
+        self.config : TrainEntryConfig | None = None
+
+    def _preflight(self, explicit_paths: Set[str]) -> None:
+        """Run optional batch-size discovery and DataLoader tuning before training."""
         run_directory = Path(self.config.training.io.log_base_dir) / IoNames.pretrain_dir / self.config.model_name
 
         PretrainPreflight(
@@ -26,11 +33,14 @@ class TrainEntry:
             label           = self.config.model_name,
         ).run()
 
-    def _pipeline(self, explicit_paths):
+    def _pipeline(self, explicit_paths: Set[str]) -> TrainingPipeline:
+        """Construct a TrainingPipeline bound to the resolved entry config and explicit overrides."""
         return TrainingPipeline(self.config, explicit_paths=explicit_paths)
 
-    def run(self):
-        cli            = ConfigCli(self.config, description="Train a DUNE-GNN model")
+    def run(self) -> dict[str, object]:
+        """Pin runtime settings, parse CLI overrides, run preflight probes, and train."""
+        EnvironmentPinner.pin()
+        cli            = ConfigCli(TrainEntryConfig(), description="Train a DUNE-GNN model")
         self.config    = cli.apply()
         explicit_paths = set(cli.overrides)
 

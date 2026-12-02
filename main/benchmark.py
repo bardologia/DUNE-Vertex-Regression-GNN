@@ -1,18 +1,25 @@
+"""CLI entry point for running the full DUNE-GNN model-zoo benchmark."""
+
+from __future__ import annotations
+
 from _bootstrap import EnvironmentPinner
 
-EnvironmentPinner.pin()
-
-from configuration.benchmark    import BenchmarkConfig
-from tools.runtime.config_cli   import ConfigCli
-from pipelines.benchmark        import BenchmarkPipeline
+from configuration.benchmark  import BenchmarkConfig
+from pipelines.benchmark      import BenchmarkPipeline
+from tools.runtime.config_cli import ConfigCli
 
 
 class BenchmarkEntry:
-    def __init__(self):
-        self.config = BenchmarkConfig()
+    """Entry point orchestrating model-zoo capacity matching, screening, and comparison."""
 
-    def run(self):
-        cli         = ConfigCli(self.config, description="Benchmark the DUNE-GNN model zoo")
+    def __init__(self) -> None:
+        """Initialize the benchmark entry point."""
+        self.config : BenchmarkConfig | None = None
+
+    def run(self) -> dict[str, object]:
+        """Pin runtime settings, apply CLI overrides, and execute the benchmark pipeline."""
+        EnvironmentPinner.pin()
+        cli         = ConfigCli(BenchmarkConfig(), description="Benchmark the DUNE-GNN model zoo")
         self.config = cli.apply()
         return BenchmarkPipeline(self.config, explicit_paths=set(cli.overrides)).run()
 

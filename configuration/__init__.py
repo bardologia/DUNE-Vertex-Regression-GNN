@@ -1,3 +1,5 @@
+"""Top-level configuration exports for architectures, data, entry points, and training."""
+
 from .architectures    import BaseGNNConfig, ModelConfigRegistry
 from .baseline         import BaselineConfig
 from .cross_validation import CrossValidationConfig

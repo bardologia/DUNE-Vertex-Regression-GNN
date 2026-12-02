@@ -1,3 +1,5 @@
+"""Exports for model-zoo benchmark configuration dataclasses."""
+
 from .general import (
     BenchmarkConfig,
     BenchmarkTrainingConfig,

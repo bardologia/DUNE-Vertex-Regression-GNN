@@ -1,15 +1,31 @@
+"""Fixed and adaptive gradient-norm clipping with diagnostics and TensorBoard histograms."""
+
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping, Sequence
 
 import numpy as np
 import torch
 
-from configuration.tools import GradientSettings
+from configuration.tools            import GradientSettings
+from configuration.training.general import TrainingConfig
+from tools.monitoring.logger        import Logger
+from tools.monitoring.tracker       import Tracker
 
 
 class GradientClipper:
-    def __init__(self, config, logger, tracker, param_groups=None):
+    """Computes global and per-group gradient norms and applies fixed or adaptive clipping."""
+
+    def __init__(self, config: TrainingConfig, logger: Logger, tracker: Tracker, param_groups: Sequence[Mapping[str, object]] | None = None) -> None:
+        """Initialize the gradient clipper from training configuration and log its settings.
+
+        Args:
+            config       : Training configuration containing gradient_clipper parameters.
+            logger       : Logger receiving initialization tables and anomaly warnings.
+            tracker      : TensorBoard tracker receiving norm scalars and histograms.
+            param_groups : Optional optimizer parameter groups for per-group norm logging.
+        """
         self.logger       = logger
         self.tracker      = tracker
         self.param_groups = param_groups
@@ -22,9 +38,9 @@ class GradientClipper:
         self.epsilon             = config.gradient_clipper.clip_epsilon
         self.log_histogram_freq  = config.gradient_clipper.log_histogram_freq
 
-        self.history = []
+        self.history : list[float] = []
 
-        fields = {"Mode": self.mode}
+        fields: dict[str, object] = {"Mode": self.mode}
 
         if self.mode == "fixed":
             fields["Threshold"] = self.threshold
@@ -43,6 +59,7 @@ class GradientClipper:
         self.logger.kv_table(fields)
 
     def check_gradients(self, model: torch.nn.Module, global_step: int) -> bool:
+        """Scan model gradients for NaN or Inf values and warn on the first offender."""
         has_invalid = False
         for name, param in model.named_parameters():
             if param.grad is not None:
@@ -55,6 +72,7 @@ class GradientClipper:
 
     @staticmethod
     def global_norm(model: torch.nn.Module) -> float:
+        """Compute the L2 global gradient norm across all parameters with gradients."""
         gradients = [parameter.grad.detach() for parameter in model.parameters() if parameter.grad is not None]
 
         if not gradients:
@@ -66,6 +84,7 @@ class GradientClipper:
         return total_norm.item()
 
     def _log_group_norms(self, global_step: int) -> None:
+        """Log per-parameter-group L2 gradient norms when multiple named groups exist."""
         if self.param_groups is None or len(self.param_groups) <= 1:
             return
 
@@ -79,6 +98,7 @@ class GradientClipper:
             self.tracker.log_scalar(f"train/grad_norm/{group['name']}", group_norm, global_step)
 
     def _compute_adaptive_threshold(self) -> float | None:
+        """Compute the sliding-window percentile or mean+k*std clipping threshold."""
         if len(self.history) < self.window:
             return None
 
@@ -87,10 +107,13 @@ class GradientClipper:
         if self.mode == "adaptive_percentile":
             return float(np.percentile(window_data, self.percentile))
 
-        else:
+        if self.mode == "adaptive_mean_std":
             return float(window_data.mean() + self.adaptive_mean_std_k * window_data.std())
 
+        raise ValueError(f"Unknown adaptive gradient clip mode '{self.mode}'")
+
     def _clip(self, model: torch.nn.Module, norm: float, max_norm: float) -> tuple[float, float]:
+        """Scale all parameter gradients in place when norm exceeds max_norm."""
         scale = min(1.0, max_norm / (norm + self.epsilon))
         if scale >= 1.0:
             return norm, norm
@@ -100,7 +123,16 @@ class GradientClipper:
 
         return norm, norm * scale
 
-    def maybe_clip(self, model: torch.nn.Module, global_step: int):
+    def maybe_clip(self, model: torch.nn.Module, global_step: int) -> float:
+        """Measure gradient norms, log telemetry, and clip gradients according to self.mode.
+
+        Args:
+            model       : PyTorch model holding populated parameter gradients.
+            global_step : Optimizer step index used for TensorBoard logging and warnings.
+
+        Returns:
+            Global L2 gradient norm measured prior to clipping.
+        """
         if self.tracker.debug:
             self.check_gradients(model, global_step)
 
@@ -126,13 +158,14 @@ class GradientClipper:
         norm_before, norm_after = self._clip(model, norm, threshold)
         clip_ratio              = norm_after / (norm_before + self.epsilon)
 
-        self.tracker.log_scalar("train/grad_norm_after_clip",  norm_after,  global_step)
-        self.tracker.log_scalar("train/grad_clip_ratio",       clip_ratio,  global_step)
-        self.tracker.log_scalar("train/grad_clip_threshold",   threshold,   global_step)
+        self.tracker.log_scalar("train/grad_norm_after_clip", norm_after, global_step)
+        self.tracker.log_scalar("train/grad_clip_ratio",      clip_ratio, global_step)
+        self.tracker.log_scalar("train/grad_clip_threshold",  threshold,  global_step)
 
         return norm_before
 
-    def record(self, grad_norm_value: float, global_step: int):
+    def record(self, grad_norm_value: float, global_step: int) -> None:
+        """Append a finite gradient norm to history and periodically log its distribution."""
         if not math.isfinite(grad_norm_value):
             self.logger.warning(f"Non-finite gradient norm at step {global_step}; excluded from the adaptive clipping history.")
             return
@@ -142,9 +175,11 @@ class GradientClipper:
         if global_step % self.log_histogram_freq == 0 and len(self.history) >= self.log_histogram_freq:
             self.tracker.log_histogram("train/grad_norm_dist", np.asarray(self.history[-self.log_histogram_freq:], dtype=np.float32), global_step)
 
-    def state_dict(self) -> dict:
+    def state_dict(self) -> dict[str, list[float]]:
+        """Serialize the trailing gradient-norm history needed for resuming."""
         keep = max(self.window, self.log_histogram_freq)
         return {"history": [float(value) for value in self.history[-keep:]]}
 
-    def load_state_dict(self, state: dict) -> None:
+    def load_state_dict(self, state: Mapping[str, Sequence[float]]) -> None:
+        """Restore gradient-norm history from a saved state dict."""
         self.history = [float(value) for value in state["history"]]

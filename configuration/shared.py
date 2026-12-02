@@ -1,3 +1,5 @@
+"""Shared repository IO names, unit conversions, and logging settings."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -6,6 +8,8 @@ from pathlib     import Path
 
 @dataclass(frozen=True)
 class IoNames:
+    """Canonical directory names, file names, and format templates across pipelines."""
+
     project_root : Path = Path(__file__).resolve().parents[1]
 
     data_dir           : str = "data"
@@ -91,14 +95,14 @@ class IoNames:
     shap_bar_figure              : str = "shap_bar_{domain}_{axis}.png"
     shap_beeswarm_figure         : str = "shap_beeswarm_{domain}_{axis}.png"
 
-    sweep_log                      : str = "sweep"
-    sweeps_dir                     : str = "sweeps"
-    energy_efficiency_dir          : str = "energy_efficiency_{stamp}"
-    named_energy_efficiency_dir    : str = "energy_efficiency_{run}_{stamp}"
-    sweep_results_table            : str = "results.csv"
-    heatmap_figure                 : str = "heatmap_{metric}.png"
-    rms_3d_vs_scale_figure         : str = "rms_3d_vs_scale.png"
-    rms_3d_vs_efficiency_figure    : str = "rms_3d_vs_efficiency.png"
+    sweep_log                   : str = "sweep"
+    sweeps_dir                  : str = "sweeps"
+    energy_efficiency_dir       : str = "energy_efficiency_{stamp}"
+    named_energy_efficiency_dir : str = "energy_efficiency_{run}_{stamp}"
+    sweep_results_table         : str = "results.csv"
+    heatmap_figure              : str = "heatmap_{metric}.png"
+    rms_3d_vs_scale_figure      : str = "rms_3d_vs_scale.png"
+    rms_3d_vs_efficiency_figure : str = "rms_3d_vs_efficiency.png"
 
     baseline_log              : str = "baseline"
     baseline_run_dir          : str = "baseline_{family}_{run}"
@@ -136,37 +140,39 @@ class IoNames:
     feed_ratio_figure  : str = "feed_ratio_vs_workers.png"
     detached_log       : str = "{script}_{stamp}"
 
-    main_dir               : str   = "main"
-    webui_dir              : str   = "webui"
-    static_dir             : str   = "static"
-    configuration_dir      : str   = "configuration"
-    architectures_dir      : str   = "architectures"
-    models_dir             : str   = "models"
-    tools_dir              : str   = "tools"
-    runtime_dir            : str   = "runtime"
-    config_cli_file        : str   = "config_cli.py"
-    launch_layout_file     : str   = "launch_layout.py"
-    index_file             : str   = "index.html"
-    conda_bases            : tuple = ("miniconda3", "anaconda3", ".conda")
-    conda_envs_dir         : str   = "envs"
-    interpreter_bin_dir    : str   = "bin"
-    interpreter_lib_dir    : str   = "lib"
-    python_executable      : str   = "python"
-    tensorboard_executable : str   = "tensorboard"
-    tensorboard_module     : str   = "tensorboard.main"
-    browser_skipped_dirs   : tuple = ("__pycache__", ".git", ".ipynb_checkpoints")
-    webui_log              : str   = "webui"
-    tensorboard_log        : str   = "tensorboard_{id}.log"
-    event_export_script    : str   = "export_events.py"
-    event_export_log       : str   = "event_export_{run}"
-    dataset_export_script  : str   = "export_dataset_events.py"
-    dataset_export_log     : str   = "dataset_export_{kind}"
-    raw_light_script       : str   = "export_raw_light.py"
-    raw_light_export_log   : str   = "raw_light_export"
+    main_dir               : str             = "main"
+    webui_dir              : str             = "webui"
+    static_dir             : str             = "static"
+    configuration_dir      : str             = "configuration"
+    architectures_dir      : str             = "architectures"
+    models_dir             : str             = "models"
+    tools_dir              : str             = "tools"
+    runtime_dir            : str             = "runtime"
+    config_cli_file        : str             = "config_cli.py"
+    launch_layout_file     : str             = "launch_layout.py"
+    index_file             : str             = "index.html"
+    conda_bases            : tuple[str, ...] = ("miniconda3", "anaconda3", ".conda")
+    conda_envs_dir         : str             = "envs"
+    interpreter_bin_dir    : str             = "bin"
+    interpreter_lib_dir    : str             = "lib"
+    python_executable      : str             = "python"
+    tensorboard_executable : str             = "tensorboard"
+    tensorboard_module     : str             = "tensorboard.main"
+    browser_skipped_dirs   : tuple[str, ...] = ("__pycache__", ".git", ".ipynb_checkpoints")
+    webui_log              : str             = "webui"
+    tensorboard_log        : str             = "tensorboard_{id}.log"
+    event_export_script    : str             = "export_events.py"
+    event_export_log       : str             = "event_export_{run}"
+    dataset_export_script  : str             = "export_dataset_events.py"
+    dataset_export_log     : str             = "dataset_export_{kind}"
+    raw_light_script       : str             = "export_raw_light.py"
+    raw_light_export_log   : str             = "raw_light_export"
 
 
 @dataclass(frozen=True)
 class MeasurementUnits:
+    """Byte, percentage, and duration conversion constants."""
+
     bytes_per_mib : int   = 1024 ** 2
     bytes_per_gib : int   = 1024 ** 3
     bytes_per_mb  : float = 1e6
@@ -179,8 +185,10 @@ class MeasurementUnits:
 
 @dataclass(frozen=True)
 class LogSettings:
-    level       : str   = "INFO"
-    level_names : tuple = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
+    """Logging levels, format strings, Rich console theme, and stream buffer bounds."""
+
+    level       : str             = "INFO"
+    level_names : tuple[str, ...] = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
 
     file_format         : str = "[%(asctime)s] [%(levelname)s] %(message)s"
     timestamp_format    : str = "%Y-%m-%d %H:%M:%S"
@@ -188,16 +196,16 @@ class LogSettings:
     file_rule_character : str = "="
     file_rule_width     : int = 100
 
-    console_color_system        : str   = "truecolor"
-    console_theme               : tuple = (("section", "bold cyan"), ("subsection", "white"), ("key", "bold magenta"), ("value", "bright_white"), ("ok", "bold green"), ("warn", "bold yellow"), ("err", "bold red"), ("muted", "white"), ("logging.level.debug", "white"), ("logging.level.info", "white"), ("logging.level.warning", "bold yellow"), ("logging.level.error", "bold red"), ("logging.level.critical", "bold red"))
-    accent_style                : str   = "cyan"
-    heading_style               : str   = "bold cyan"
-    subsection_style            : str   = "bold white"
-    elapsed_style               : str   = "dim"
-    progress_description_format : str   = "[progress.description]{task.description}"
-    live_refresh_per_second     : int   = 4
-    progress_refresh_per_second : int   = 8
-    live_fixed_point_limit      : int   = 1000
+    console_color_system        : str                         = "truecolor"
+    console_theme               : tuple[tuple[str, str], ...] = (("section", "bold cyan"), ("subsection", "white"), ("key", "bold magenta"), ("value", "bright_white"), ("ok", "bold green"), ("warn", "bold yellow"), ("err", "bold red"), ("muted", "white"), ("logging.level.debug", "white"), ("logging.level.info", "white"), ("logging.level.warning", "bold yellow"), ("logging.level.error", "bold red"), ("logging.level.critical", "bold red"))
+    accent_style                : str                         = "cyan"
+    heading_style               : str                         = "bold cyan"
+    subsection_style            : str                         = "bold white"
+    elapsed_style               : str                         = "dim"
+    progress_description_format : str                         = "[progress.description]{task.description}"
+    live_refresh_per_second     : int                         = 4
+    progress_refresh_per_second : int                         = 8
+    live_fixed_point_limit      : int                         = 1000
 
     terminal_columns  : int = 120
     terminal_lines    : str = "32"

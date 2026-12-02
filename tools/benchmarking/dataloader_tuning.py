@@ -1,13 +1,17 @@
+"""GPU utilization sampling, DataLoader feed benchmarking, sweeps, and diagnostic plots."""
+
 from __future__ import annotations
 
 import gc
 import os
 import threading
 import time
-from dataclasses import dataclass
-from pathlib     import Path
-from typing      import Callable, Optional
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses     import dataclass
+from pathlib         import Path
 
+import matplotlib.axes   as maxes
+import matplotlib.figure as mfigure
 import matplotlib.pyplot as plt
 import numpy             as np
 import pandas            as pd
@@ -24,6 +28,8 @@ from tools.runtime.reproducibility import Reproducibility
 
 @dataclass(frozen=True)
 class LoaderSpec:
+    """Immutable DataLoader parameter combination evaluated in a sweep."""
+
     batch_size         : int
     num_workers        : int
     prefetch_factor    : int  = 4
@@ -32,9 +38,11 @@ class LoaderSpec:
 
     @property
     def label(self) -> str:
+        """Format a compact identifier string encoding all loader parameters."""
         return f"bs{self.batch_size}_w{self.num_workers}_pf{self.prefetch_factor}_pin{int(self.pin_memory)}_persist{int(self.persistent_workers)}"
 
-    def as_record(self) -> dict:
+    def as_record(self) -> dict[str, int | bool]:
+        """Serialize the effective loader configuration as a flat dictionary."""
         return {
             "batch_size"         : self.batch_size,
             "num_workers"        : self.num_workers,
@@ -45,19 +53,28 @@ class LoaderSpec:
 
 
 class GpuUtilizationSampler:
-    def __init__(self, gpu_index: Optional[int] = None, interval_s: float = LoaderTuningSettings.sample_interval_s) -> None:
+    """Background NVML sampler measuring GPU compute utilization and peak VRAM."""
+
+    def __init__(self, gpu_index: int | None = None, interval_s: float = LoaderTuningSettings.sample_interval_s) -> None:
+        """Initialize the sampler for a target GPU index and polling interval.
+
+        Args:
+            gpu_index  : Optional physical NVML GPU index; inferred from CUDA if None.
+            interval_s : Polling period in seconds between NVML reads.
+        """
         self.interval_s = float(interval_s)
         self.gpu_index  = self._resolve_index(gpu_index)
 
-        self._handle       = None
-        self._nvml_ok      = False
-        self._stop_evt     = threading.Event()
-        self._thread       = None
-        self._util_samples = []
-        self._vram_samples = []
+        self._handle       : object                   = None
+        self._nvml_ok      : bool                     = False
+        self._stop_evt     : threading.Event          = threading.Event()
+        self._thread       : threading.Thread | None  = None
+        self._util_samples : list[float]              = []
+        self._vram_samples : list[float]              = []
 
     @staticmethod
-    def _resolve_index(gpu_index: Optional[int]) -> int:
+    def _resolve_index(gpu_index: int | None) -> int:
+        """Resolve the NVML device index from explicit argument, environment, or CUDA."""
         if gpu_index is not None:
             return int(gpu_index)
 
@@ -70,7 +87,22 @@ class GpuUtilizationSampler:
 
         return 0
 
+    def _sample(self) -> None:
+        """Record one GPU utilization percentage and VRAM usage sample in GiB."""
+        util = pynvml.nvmlDeviceGetUtilizationRates(self._handle)
+        mem  = pynvml.nvmlDeviceGetMemoryInfo(self._handle)
+
+        self._util_samples.append(float(util.gpu))
+        self._vram_samples.append(float(mem.used) / MeasurementUnits.bytes_per_gib)
+
+    def _run(self) -> None:
+        """Poll NVML periodically until the stop event is signaled."""
+        while not self._stop_evt.is_set():
+            self._sample()
+            self._stop_evt.wait(self.interval_s)
+
     def start(self) -> None:
+        """Initialize NVML and start the background sampling thread."""
         try:
             pynvml.nvmlInit()
             self._handle  = pynvml.nvmlDeviceGetHandleByIndex(self.gpu_index)
@@ -86,19 +118,8 @@ class GpuUtilizationSampler:
         self._thread = threading.Thread(target=self._run, name="GpuUtilizationSampler", daemon=True)
         self._thread.start()
 
-    def _sample(self) -> None:
-        util = pynvml.nvmlDeviceGetUtilizationRates(self._handle)
-        mem  = pynvml.nvmlDeviceGetMemoryInfo(self._handle)
-
-        self._util_samples.append(float(util.gpu))
-        self._vram_samples.append(float(mem.used) / MeasurementUnits.bytes_per_gib)
-
-    def _run(self) -> None:
-        while not self._stop_evt.is_set():
-            self._sample()
-            self._stop_evt.wait(self.interval_s)
-
-    def stop(self) -> dict:
+    def stop(self) -> dict[str, bool | float | int]:
+        """Stop background sampling, shut down NVML, and summarize collected metrics."""
         if self._thread is not None:
             self._stop_evt.set()
             self._thread.join(timeout=max(self.interval_s * LoaderTuningSettings.join_intervals, LoaderTuningSettings.join_floor_s))
@@ -121,20 +142,37 @@ class GpuUtilizationSampler:
 
 
 class GpuFeedBenchmark:
+    """Measures DataLoader feed rate, GPU compute ceiling, and end-to-end throughput."""
+
     def __init__(
         self,
-        dataset        : Dataset,
+        dataset        : Dataset[object],
         model          : nn.Module,
-        to_model_input : Callable,
-        forward_loss   : Callable,
+        to_model_input : Callable[[object, torch.device], object],
+        forward_loss   : Callable[[nn.Module, object], torch.Tensor],
         device         : torch.device,
         warmup_batches : int,
         timed_batches  : int,
-        use_amp        : bool          = False,
-        seed           : int           = 0,
-        gpu_index      : Optional[int] = None,
-        cpu_threads    : Optional[int] = None,
+        use_amp        : bool       = False,
+        seed           : int        = 0,
+        gpu_index      : int | None = None,
+        cpu_threads    : int | None = None,
     ) -> None:
+        """Initialize the feed benchmark with model, dataset, and timing parameters.
+
+        Args:
+            dataset        : Dataset supplying graph samples to the loader.
+            model          : PyTorch model exercised during compute and end-to-end timing.
+            to_model_input : Transfer callable moving a collated batch onto device.
+            forward_loss   : Callable returning scalar training loss from (model, model_input).
+            device         : Target execution device.
+            warmup_batches : Untimed warmup steps preceding each measurement phase.
+            timed_batches  : Number of timed batches per measurement phase.
+            use_amp        : Whether to wrap forward passes in bfloat16 autocast.
+            seed           : Random seed for reproducible DataLoader shuffling.
+            gpu_index      : Optional physical GPU index for NVML sampling.
+            cpu_threads    : Optional intra-op CPU thread limit applied via torch.set_num_threads.
+        """
         self.dataset        = dataset
         self.model          = model.to(device)
         self.to_model_input = to_model_input
@@ -153,10 +191,12 @@ class GpuFeedBenchmark:
 
     @staticmethod
     def _worker_init(worker_id: int) -> None:
+        """Restrict each DataLoader worker subprocess to one PyTorch CPU thread."""
         torch.set_num_threads(1)
 
     def _build_loader(self, spec: LoaderSpec) -> GraphDataLoader:
-        loader_kwargs = dict(
+        """Instantiate a PyG GraphDataLoader matching spec."""
+        loader_kwargs: dict[str, object] = dict(
             batch_size  = spec.batch_size,
             num_workers = spec.num_workers,
             pin_memory  = spec.pin_memory,
@@ -172,7 +212,8 @@ class GpuFeedBenchmark:
 
         return GraphDataLoader(self.dataset, **loader_kwargs)
 
-    def _measure_loader_only(self, loader, spec: LoaderSpec) -> float:
+    def _measure_loader_only(self, loader: GraphDataLoader, spec: LoaderSpec) -> float:
+        """Time raw DataLoader batch iteration without GPU compute."""
         iterator = self._iterate(loader, self.warmup_batches + self.timed_batches)
 
         for _ in range(self.warmup_batches):
@@ -187,11 +228,13 @@ class GpuFeedBenchmark:
 
         return count * spec.batch_size / max(elapsed, LoaderTuningSettings.time_floor_s)
 
-    def _reference_batch(self, loader):
+    def _reference_batch(self, loader: GraphDataLoader) -> object:
+        """Fetch one batch and transfer it onto self.device for compute-ceiling timing."""
         batch = next(self._iterate(loader, 1))
         return self.to_model_input(batch, self.device)
 
-    def _measure_compute_ceiling(self, reference_input, spec: LoaderSpec) -> float:
+    def _measure_compute_ceiling(self, reference_input: object, spec: LoaderSpec) -> float:
+        """Time repeated training steps on a resident batch to estimate the GPU ceiling."""
         self.model.train()
 
         for _ in range(self.warmup_batches):
@@ -206,21 +249,28 @@ class GpuFeedBenchmark:
 
         return self.timed_batches * spec.batch_size / max(elapsed, LoaderTuningSettings.time_floor_s)
 
-    def _measure_end_to_end(self, loader, spec: LoaderSpec) -> dict:
+    def _measure_end_to_end(self, loader: GraphDataLoader, spec: LoaderSpec) -> dict[str, bool | float | int]:
+        """Time combined batch fetching and training steps alongside NVML GPU utilization.
+
+        Args:
+            loader : Configured PyG GraphDataLoader yielding training batches.
+            spec   : Loader specification providing batch_size for throughput normalization.
+
+        Returns:
+            Dictionary containing throughput, data wait fraction, and NVML GPU metrics.
+        """
         self.model.train()
 
         sampler = GpuUtilizationSampler(gpu_index=self.gpu_index)
         sampler.start()
-
         self._synchronize()
 
         data_seconds    = 0.0
         compute_seconds = 0.0
         counted         = 0
-        index           = 0
         previous        = time.perf_counter()
 
-        for batch in self._iterate(loader, self.warmup_batches + self.timed_batches):
+        for index, batch in enumerate(self._iterate(loader, self.warmup_batches + self.timed_batches)):
             after_fetch = time.perf_counter()
             model_input = self.to_model_input(batch, self.device)
             self._train_step(model_input)
@@ -232,24 +282,32 @@ class GpuFeedBenchmark:
                 compute_seconds += after_step - after_fetch
                 counted         += 1
 
-            index   += 1
             previous = time.perf_counter()
 
-        gpu_summary = sampler.stop()
-
-        total_seconds = data_seconds + compute_seconds
-        throughput    = counted * spec.batch_size / max(total_seconds, LoaderTuningSettings.time_floor_s)
-        wait_fraction = data_seconds / max(total_seconds, LoaderTuningSettings.time_floor_s)
+        gpu_summary   = sampler.stop()
+        total_seconds = max(data_seconds + compute_seconds, LoaderTuningSettings.time_floor_s)
 
         return {
-            "end_to_end_samples_per_s" : throughput,
-            "data_wait_fraction"       : wait_fraction,
+            "end_to_end_samples_per_s" : counted * spec.batch_size / total_seconds,
+            "data_wait_fraction"       : data_seconds / total_seconds,
             **gpu_summary,
         }
 
     @staticmethod
-    def _iterate(loader, n_batches: int):
-        if len(loader) == 0:
+    def _iterate(loader: GraphDataLoader, n_batches: int) -> Iterator[object]:
+        """Yield exactly n_batches from loader, cycling across epochs as needed.
+
+        Args:
+            loader    : PyG DataLoader supplying batches.
+            n_batches : Total number of batches to yield.
+
+        Yields:
+            Collated graph batches from loader.
+
+        Raises:
+            RuntimeError : If loader yields zero batches because drop_last emptied the epoch.
+        """
+        if not loader:
             raise RuntimeError("DataLoader produced zero batches; dataset smaller than one batch with drop_last=True")
 
         produced = 0
@@ -260,7 +318,8 @@ class GpuFeedBenchmark:
                 if produced >= n_batches:
                     return
 
-    def _train_step(self, model_input):
+    def _train_step(self, model_input: object) -> torch.Tensor:
+        """Execute one forward, backward, and AdamW optimizer step."""
         self.optimizer.zero_grad(set_to_none=True)
 
         with torch.autocast(device_type=self.device.type, dtype=torch.bfloat16, enabled=self.use_amp):
@@ -272,10 +331,12 @@ class GpuFeedBenchmark:
         return loss
 
     def _synchronize(self) -> None:
+        """Synchronize the CUDA stream when benchmarking on a GPU device."""
         if self.device.type == "cuda":
             torch.cuda.synchronize(self.device)
 
-    def measure(self, spec: LoaderSpec) -> dict:
+    def measure(self, spec: LoaderSpec) -> dict[str, bool | float | int]:
+        """Measure loader throughput, compute ceiling, feed ratio, and end-to-end timing for spec."""
         loader = self._build_loader(spec)
 
         loader_only     = self._measure_loader_only(loader, spec)
@@ -286,7 +347,7 @@ class GpuFeedBenchmark:
         feed_ratio = loader_only / max(compute_ceiling, LoaderTuningSettings.time_floor_s)
         efficiency = end_to_end["end_to_end_samples_per_s"] / max(compute_ceiling, LoaderTuningSettings.time_floor_s)
 
-        record = {
+        record: dict[str, bool | float | int] = {
             **spec.as_record(),
             "loader_only_samples_per_s"     : loader_only,
             "compute_ceiling_samples_per_s" : compute_ceiling,
@@ -305,15 +366,25 @@ class GpuFeedBenchmark:
 
 
 class DataLoaderSweep:
-    def __init__(self, benchmark: GpuFeedBenchmark, specs: list[LoaderSpec], on_result: Optional[Callable[[dict], None]] = None) -> None:
+    """Runs GpuFeedBenchmark over a sequence of LoaderSpec candidates with OOM handling."""
+
+    def __init__(self, benchmark: GpuFeedBenchmark, specs: Sequence[LoaderSpec], on_result: Callable[[dict[str, object]], None] | None = None) -> None:
+        """Initialize the sweep with a benchmark harness, candidate specs, and optional callback.
+
+        Args:
+            benchmark : Configured GpuFeedBenchmark executing each candidate.
+            specs     : Ordered sequence of LoaderSpec settings to evaluate.
+            on_result : Optional callback invoked with each completed measurement record.
+        """
         self.benchmark = benchmark
         self.specs     = list(specs)
         self.on_result = on_result
 
-    def _measure_spec(self, spec: LoaderSpec) -> dict:
+    def _measure_spec(self, spec: LoaderSpec) -> dict[str, object]:
+        """Benchmark one LoaderSpec and label OOM failures without aborting the sweep."""
         try:
-            record = self.benchmark.measure(spec)
-            record["status"] = "ok"
+            record: dict[str, object] = dict(self.benchmark.measure(spec))
+            record["status"]          = "ok"
             return record
         except torch.cuda.OutOfMemoryError:
             torch.cuda.empty_cache()
@@ -324,8 +395,9 @@ class DataLoaderSweep:
                 return {**spec.as_record(), "status": "oom"}
             raise
 
-    def run(self) -> list[dict]:
-        results = []
+    def run(self) -> list[dict[str, object]]:
+        """Evaluate every LoaderSpec in order and return all measurement records."""
+        results: list[dict[str, object]] = []
 
         for spec in self.specs:
             record = self._measure_spec(spec)
@@ -337,17 +409,27 @@ class DataLoaderSweep:
 
 
 class SweepReport:
-    def __init__(self, results: list[dict], wait_threshold: float = LoaderTuningSettings.wait_threshold) -> None:
+    """Summarizes DataLoader sweep records, recommends settings, and exports diagnostic figures."""
+
+    def __init__(self, results: Sequence[Mapping[str, object]], wait_threshold: float = LoaderTuningSettings.wait_threshold) -> None:
+        """Initialize the sweep report from collected benchmark records.
+
+        Args:
+            results        : Measurement records produced by DataLoaderSweep.
+            wait_threshold : Maximum acceptable data-wait fraction for GPU saturation.
+        """
         self.wait_threshold = float(wait_threshold)
         self.frame          = pd.DataFrame(results)
         self.ok_frame       = self.frame[self.frame["status"] == "ok"].copy()
 
     @property
-    def dataframe(self):
+    def dataframe(self) -> pd.DataFrame:
+        """Return the full DataFrame containing both successful and failed sweep records."""
         return self.frame
 
     @property
-    def recommendation(self) -> dict:
+    def recommendation(self) -> dict[str, object]:
+        """Select the fastest GPU-saturated loader configuration, or the fastest CPU-bound fallback."""
         if self.ok_frame.empty:
             return {"found": False, "reason": "no successful configurations"}
 
@@ -372,10 +454,12 @@ class SweepReport:
             "feed_ratio"               : float(best["feed_ratio"]),
         }
 
-    def _saturated(self):
+    def _saturated(self) -> pd.DataFrame:
+        """Filter successful configurations meeting the wait-fraction or feed-ratio saturation criteria."""
         return self.ok_frame[(self.ok_frame["data_wait_fraction"] <= self.wait_threshold) | (self.ok_frame["feed_ratio"] >= 1.0)]
 
     def plot_throughput_vs_batch(self, fig_dir: Path) -> Path:
+        """Save a figure plotting end-to-end throughput against batch size per worker count."""
         figure, axes = self._new_axes()
 
         for workers, group in self.ok_frame.groupby("num_workers"):
@@ -391,6 +475,7 @@ class SweepReport:
         return self._save(figure, fig_dir, IoNames.throughput_figure)
 
     def plot_data_wait_vs_workers(self, fig_dir: Path) -> Path:
+        """Save a figure plotting GPU data-starvation percentage against DataLoader workers."""
         figure, axes = self._new_axes()
 
         for batch_size, group in self.ok_frame.groupby("batch_size"):
@@ -406,14 +491,15 @@ class SweepReport:
         return self._save(figure, fig_dir, IoNames.data_wait_figure)
 
     def plot_gpu_util_vs_throughput(self, fig_dir: Path) -> Path:
+        """Save a scatter figure comparing achieved GPU utilization against end-to-end throughput."""
         figure, axes = self._new_axes()
 
         scatter = axes.scatter(
             self.ok_frame["end_to_end_samples_per_s"],
             self.ok_frame["gpu_util_mean"],
-            c=self.ok_frame["num_workers"],
-            cmap=LoaderSweepPlotStyle.colormap,
-            s=LoaderSweepPlotStyle.scatter_size,
+            c    = self.ok_frame["num_workers"],
+            cmap = LoaderSweepPlotStyle.colormap,
+            s    = LoaderSweepPlotStyle.scatter_size,
         )
 
         axes.set_xlabel("End-to-end throughput (samples/s)")
@@ -426,6 +512,7 @@ class SweepReport:
         return self._save(figure, fig_dir, IoNames.gpu_util_figure)
 
     def plot_feed_ratio_vs_workers(self, fig_dir: Path) -> Path:
+        """Save a figure plotting loader-to-compute feed ratio against DataLoader workers."""
         figure, axes = self._new_axes()
 
         for batch_size, group in self.ok_frame.groupby("batch_size"):
@@ -440,11 +527,13 @@ class SweepReport:
 
         return self._save(figure, fig_dir, IoNames.feed_ratio_figure)
 
-    def _new_axes(self):
+    def _new_axes(self) -> tuple[mfigure.Figure, maxes.Axes]:
+        """Create a single-panel figure and axes using LoaderSweepPlotStyle dimensions."""
         figure, axes = plt.subplots(figsize=LoaderSweepPlotStyle.figure_size)
         return figure, axes
 
-    def _save(self, figure, fig_dir: Path, name: str) -> Path:
+    def _save(self, figure: mfigure.Figure, fig_dir: Path, name: str) -> Path:
+        """Write a publication-DPI figure to fig_dir and close it to release memory."""
         fig_dir = Path(fig_dir)
         fig_dir.mkdir(parents=True, exist_ok=True)
 
@@ -455,6 +544,7 @@ class SweepReport:
         return out_path
 
     def save_all(self, fig_dir: Path) -> list[Path]:
+        """Render and save all four standalone dataloader sweep diagnostic figures."""
         return [
             self.plot_throughput_vs_batch(fig_dir),
             self.plot_data_wait_vs_workers(fig_dir),

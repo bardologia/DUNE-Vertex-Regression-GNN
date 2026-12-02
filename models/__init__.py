@@ -1,3 +1,5 @@
+"""Top-level exports for GNN model architectures, base regressor, and factory."""
+
 from configuration.architectures import ModelConfigRegistry
 
 from .architectures import (

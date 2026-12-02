@@ -1,3 +1,5 @@
+"""Configuration dataclasses for model-zoo benchmarking stages and reporting."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -8,6 +10,8 @@ from configuration.training.general import TrainingConfig
 
 @dataclass
 class SizeMatchConfig:
+    """Parameter-count matching settings across benchmarked architectures."""
+
     enabled          : bool  = True
     reference_model  : str   = "gps"
     scaled_attribute : str   = "hidden_dim"
@@ -19,6 +23,8 @@ class SizeMatchConfig:
 
 @dataclass
 class OverfitGateConfig:
+    """Small-batch memorization gate settings executed before full training."""
+
     enabled             : bool  = True
     sample_count        : int   = 16
     epochs              : int   = 200
@@ -30,6 +36,8 @@ class OverfitGateConfig:
 
 @dataclass
 class MaxBatchConfig:
+    """Maximum feasible batch-size probing settings under a VRAM budget."""
+
     enabled        : bool  = True
     vram_budget_gb : float = 3.0
     maximum_batch  : int   = 512
@@ -39,21 +47,27 @@ class MaxBatchConfig:
 
 @dataclass
 class BenchmarkTrainingConfig:
+    """Training stage budget for each model in the benchmark suite."""
+
     epochs             : int  = 50
     use_measured_batch : bool = True
 
 
 @dataclass
 class ComparisonConfig:
+    """Leaderboard ranking criterion for the benchmark comparison stage."""
+
     rank_metric : str = "rms_3d"
 
 
 @dataclass
 class BenchmarkConfig:
-    seed        : int   = 42
-    run_name    : str   = ""
-    resume      : bool  = True
-    skip_models : tuple = ()
+    """Top-level configuration for the end-to-end model-zoo benchmark pipeline."""
+
+    seed        : int             = 42
+    run_name    : str             = ""
+    resume      : bool            = True
+    skip_models : tuple[str, ...] = ()
 
     size_match         : SizeMatchConfig         = field(default_factory=SizeMatchConfig)
     overfit            : OverfitGateConfig       = field(default_factory=OverfitGateConfig)
@@ -67,9 +81,13 @@ class BenchmarkConfig:
 
 @dataclass(frozen=True)
 class BatchProbeSettings:
+    """Fixed probe optimizer parameters used during max-batch measurement."""
+
     learning_rate : float = 1e-3
 
 
 @dataclass(frozen=True)
 class BenchmarkReportSettings:
-    leaderboard_metrics : tuple = ("rms_3d", "mae", "rmse", "median_error", "r2")
+    """Ordered metric keys rendered in benchmark leaderboard reports."""
+
+    leaderboard_metrics : tuple[str, ...] = ("rms_3d", "mae", "rmse", "median_error", "r2")

@@ -1,3 +1,5 @@
+"""Exports for GNN architecture configuration dataclasses and registry."""
+
 from .zoo import (
     ArchitectureSearchSpace,
     ArchitectureSettings,
