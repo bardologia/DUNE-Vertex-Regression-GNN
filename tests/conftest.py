@@ -1,4 +1,3 @@
-import glob
 import shutil
 from pathlib import Path
 
@@ -9,9 +8,10 @@ import torch
 from torch_geometric.data   import Batch, Data
 from torch_geometric.loader import DataLoader
 
-from configuration     import DatasetConfig
-from pipelines.dataset import ParquetDatasetWriter
-from tools.monitoring  import Logger
+from configuration              import DatasetConfig
+from configuration.data.general import StoreLayout
+from pipelines.dataset          import CoordinateTransform, ParquetDatasetWriter
+from tools.monitoring           import Logger
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -60,12 +60,33 @@ def synthetic_batch() -> Batch:
 @pytest.fixture(scope="session")
 def sample_csv_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
     directory = tmp_path_factory.mktemp("raw_csv")
-    available = sorted(glob.glob(str(RAW_DATA_DIR / "*.csv")))
+    available = sorted(RAW_DATA_DIR.glob("*.csv"))
     if not available:
         pytest.skip("No raw CSV data available")
 
-    stride       = max(1, len(available) // 48)
-    source_files = available[::stride][:48]
+    transform                                     = CoordinateTransform()
+    by_coord : dict[tuple[float, float, float], Path] = {}
+    for path in available:
+        if "(1)" in path.name:
+            continue
+        tokens     = path.stem.split("_")
+        sx, sy, sz = transform.apply_to_target(float(tokens[1]), float(tokens[2]), float(tokens[3]))
+        key        = (
+            round(sx, StoreLayout.reflection_decimals) + 0.0,
+            round(sy, StoreLayout.reflection_decimals) + 0.0,
+            round(sz, StoreLayout.reflection_decimals) + 0.0,
+        )
+        by_coord.setdefault(key, path)
+
+    lattice_size = 8
+    xs           = sorted({coord[0] for coord in by_coord})[:lattice_size]
+    ys           = sorted({coord[1] for coord in by_coord})[:lattice_size]
+    zs           = sorted({coord[2] for coord in by_coord})[:lattice_size]
+    assert len(xs) == lattice_size and len(ys) == lattice_size and len(zs) == lattice_size
+
+    source_files = [by_coord[(xs[i], ys[j], zs[(i + j) % lattice_size])] for i in range(lattice_size) for j in range(lattice_size)]
+    assert len(source_files) == lattice_size * lattice_size
+
     for source_file in source_files:
         shutil.copy(source_file, directory)
     return directory

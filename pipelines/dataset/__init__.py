@@ -7,7 +7,7 @@ from .graph_dataset   import GraphDataset, StatsEstimator
 from .normalization   import ChannelStrategySelector, FeatureGroupNormalizer, NormalizationStats
 from .parquet_store   import ParquetDatasetWriter, ParquetEventReader
 from .pipeline        import DatasetPipeline
-from .splitting       import LatticePlanes, PlaneSplitter
+from .splitting       import LatticePlanes, PlaneSplitter, SplitMasks
 
 __all__ = [
     "Augmentation",
@@ -32,4 +32,5 @@ __all__ = [
     "ParquetEventReader",
     "LatticePlanes",
     "PlaneSplitter",
+    "SplitMasks",
 ]

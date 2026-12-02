@@ -7,6 +7,7 @@ from .general import (
     GraphConfig,
     PhysicsConfig,
     SplitConfig,
+    SplitModes,
 )
 
 __all__ = [
@@ -16,4 +17,5 @@ __all__ = [
     "GraphConfig",
     "PhysicsConfig",
     "SplitConfig",
+    "SplitModes",
 ]

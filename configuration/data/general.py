@@ -58,14 +58,27 @@ class PhysicsConfig:
     efficiency_seed      : int   = 42
 
 
+@dataclass(frozen=True)
+class SplitModes:
+    """Canonical dataset split partitioning modes."""
+
+    planes : str             = "planes"
+    block  : str             = "block"
+    names  : tuple[str, ...] = ("planes", "block")
+
+
 @dataclass
 class SplitConfig:
-    """Lattice-plane train, validation, and test partitioning parameters."""
+    """Lattice-plane and volumetric-block train, validation, and test partitioning parameters."""
 
-    plane_stride : int   = 6
-    plane_offset : int   = 3
-    val_share    : float = 0.5
-    random_state : int   = 42
+    mode         : str             = "planes"
+    plane_stride : int             = 6
+    plane_offset : int             = 3
+    val_stride   : int             = 12
+    val_offset   : int             = 6
+    gap_width    : int             = 1
+    block_bounds : tuple[int, ...] = (3, 6, 3, 6, 18, 36)
+    random_state : int             = 42
 
 
 @dataclass

@@ -159,8 +159,7 @@ class DatasetPipeline:
 
     def refresh_scored(self) -> None:
         """Recomputes per-axis lattice holdout scoring flags on ``self.samples``."""
-        split   = self.config.split
-        scored  = LatticePlanes.scored(self.event_targets, split.plane_stride, split.plane_offset)
+        scored  = LatticePlanes.scored(self.event_targets, self.config.split)
         indices = self.samples[:, SampleColumns.base_event_id].astype(np.int64)
 
         self.samples[:, SampleColumns.scored_start : SampleColumns.scored_stop] = scored[indices]
@@ -190,8 +189,7 @@ class DatasetPipeline:
     def _split_samples(self, samples: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Splits ``samples`` by held-out lattice planes and records per-split base event IDs."""
         present_base_ids, target_dataframe     = self.base_event_targets(samples)
-        split                                  = self.config.split
-        train_rows, validation_rows, test_rows = PlaneSplitter(self.logger, split.plane_stride, split.plane_offset, split.val_share, split.random_state).split(target_dataframe.to_numpy(dtype=np.float32))
+        train_rows, validation_rows, test_rows = PlaneSplitter(self.logger, self.config.split).split(target_dataframe.to_numpy(dtype=np.float32))
 
         self.split_base_ids = {
             _SplitKeys.train : present_base_ids[train_rows].tolist(),
@@ -536,6 +534,31 @@ class DatasetPipeline:
         self._build_datasets(train_samples, validation_samples, test_samples, DatasetSplits.names)
         return self.datasets, self.stats
 
+    def _validate_split_base_ids(self, split_base_ids: Mapping[str, Sequence[int]]) -> None:
+        """Verifies persisted split base IDs are disjoint, non-empty, and consistent with ``config.split``.
+
+        Args:
+            split_base_ids : Mapping from split name to base event IDs.
+
+        Raises:
+            ValueError : If splits overlap, val/test is empty, or IDs disagree with the active split masks.
+        """
+        masks          = LatticePlanes.masks(self.event_targets, self.config.split)
+        expected_train = set(np.flatnonzero(masks.train).tolist())
+        expected_val   = set(np.flatnonzero(masks.val).tolist())
+        expected_test  = set(np.flatnonzero(masks.test).tolist())
+
+        train_ids = set(split_base_ids[_SplitKeys.train])
+        val_ids   = set(split_base_ids[_SplitKeys.val])
+        test_ids  = set(split_base_ids[_SplitKeys.test])
+
+        if (train_ids & val_ids) or (train_ids & test_ids) or (val_ids & test_ids):
+            raise ValueError("Persisted split_base_ids are not pairwise disjoint across train, val, and test.")
+        if not val_ids or not test_ids:
+            raise ValueError("Persisted split_base_ids must contain non-empty val and test splits.")
+        if not (train_ids <= expected_train and val_ids <= expected_val and test_ids <= expected_test):
+            raise ValueError("Persisted split_base_ids do not match the expected masks for the active split configuration.")
+
     def run_with_base_ids(
         self,
         split_base_ids : Mapping[str, Sequence[int]],
@@ -552,6 +575,7 @@ class DatasetPipeline:
         """
         self.logger.section("[Dataset Pipeline | Persisted Split]")
         self.prepare_samples()
+        self._validate_split_base_ids(split_base_ids)
 
         requested           = self.validate_split_names(split_names) if split_names is not None else DatasetSplits.names
         self.split_base_ids = {name: list(ids) for name, ids in split_base_ids.items()}
@@ -579,6 +603,7 @@ class DatasetPipeline:
             raise ValueError("build_evaluation_split requires normalization stats supplied to the pipeline; physics-only re-evaluation must reuse the training-split statistics.")
 
         self.prepare_samples()
+        self._validate_split_base_ids(split_base_ids)
 
         partitions    = dict(zip(DatasetSplits.names, self._partition_by_base_ids(self.samples, split_base_ids)))
         split_samples = partitions[split_name]

@@ -9,9 +9,8 @@ from dataclasses import dataclass
 class CrossValidationConfig:
     """Fold partitioning settings for lattice-plane cross-validation."""
 
-    n_folds      : int   = 6
-    val_share    : float = 0.5
-    random_state : int   = 42
+    n_folds      : int = 6
+    random_state : int = 42
 
 
 @dataclass(frozen=True)

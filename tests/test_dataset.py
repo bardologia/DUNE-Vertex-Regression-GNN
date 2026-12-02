@@ -4,8 +4,9 @@ import numpy as np
 import pytest
 import torch
 
-from configuration     import DatasetConfig
-from pipelines.dataset import DatasetPipeline, FeatureLayout, FeatureSchema, Graph, GraphDataset
+from configuration     import DatasetConfig, SplitConfig
+from configuration.data import SplitModes
+from pipelines.dataset import DatasetPipeline, FeatureLayout, FeatureSchema, Graph, GraphDataset, LatticePlanes
 from tools.monitoring  import Logger
 
 
@@ -194,7 +195,8 @@ def test_spatial_channels_adopt_the_target_frame(dataset_config: DatasetConfig, 
 
 
 def test_axiswise_target_frame_whitens_each_axis(dataset_config: DatasetConfig, quiet_logger: Logger) -> None:
-    dataset_config.data.target_frame = "axiswise"
+    dataset_config.data.target_frame      = "axiswise"
+    dataset_config.data.stats_sample_size = 256
 
     datasets, stats = DatasetPipeline(dataset_config, quiet_logger).run()
 
@@ -318,3 +320,109 @@ def test_split_graphs_carry_scored_flags(dataset_config: DatasetConfig, quiet_lo
     assert all(bool(graph.scored.bool().all()) for graph in datasets["train"])
     assert (val_scored.sum(dim=1) >= 1).all()
     assert val_scored.sum() < val_scored.numel()
+
+
+def _synthetic_grid(size: int = 8) -> np.ndarray:
+    axis = np.arange(size, dtype=np.float32) * 0.5
+    grid = np.meshgrid(axis, axis, axis, indexing="ij")
+    return np.column_stack([component.ravel() for component in grid])
+
+
+def test_planes_split_has_disjoint_val_and_test_planes_and_rejects_overlap() -> None:
+    targets = _synthetic_grid(12)
+    config  = SplitConfig(mode=SplitModes.planes, plane_stride=6, plane_offset=3, val_stride=12, val_offset=6, gap_width=1)
+    masks   = LatticePlanes.masks(targets, config)
+
+    assert not (masks.val_held & masks.test_held).any()
+    assert not (masks.train & masks.val).any()
+    assert not (masks.train & masks.test).any()
+    assert not (masks.val & masks.test).any()
+    assert np.array_equal(masks.train | masks.val | masks.test, np.ones(len(targets), dtype=bool))
+    assert np.array_equal(masks.scored[masks.train], np.ones((int(masks.train.sum()), 3), dtype=bool))
+    assert np.array_equal(masks.scored[masks.val],   masks.val_held[masks.val])
+    assert np.array_equal(masks.scored[masks.test],  masks.test_held[masks.test])
+
+    overlapping = SplitConfig(mode=SplitModes.planes, plane_stride=6, plane_offset=3, val_stride=6, val_offset=3, gap_width=1)
+    with pytest.raises(ValueError, match="overlap"):
+        LatticePlanes.masks(targets, overlapping)
+
+
+def test_gap_width_two_holds_out_double_plane_bands() -> None:
+    targets = _synthetic_grid(12)
+    config  = SplitConfig(mode=SplitModes.planes, plane_stride=6, plane_offset=2, val_stride=12, val_offset=5, gap_width=2)
+    masks   = LatticePlanes.masks(targets, config)
+    indices = LatticePlanes.plane_indices(targets)
+
+    for axis in range(3):
+        held_indices = set(indices[masks.test_held[:, axis], axis].tolist())
+        assert held_indices == {2, 3, 8, 9}
+        assert set(indices[masks.val_held[:, axis], axis].tolist()) == {5}
+
+
+def test_block_mode_holds_out_pure_3d_core_and_excludes_buffer() -> None:
+    targets = _synthetic_grid(8)
+    config  = SplitConfig(mode=SplitModes.block, val_stride=8, val_offset=1, block_bounds=(3, 5, 3, 5, 3, 5))
+    masks   = LatticePlanes.masks(targets, config)
+    indices = LatticePlanes.plane_indices(targets)
+
+    assert int(masks.test.sum()) == 8
+    assert bool(masks.test_held[masks.test].all())
+    assert bool(masks.scored[masks.test].all())
+
+    for axis in range(3):
+        test_coords  = set(indices[masks.test, axis].tolist())
+        train_coords = set(indices[masks.train, axis].tolist())
+        val_coords   = set(indices[masks.val, axis].tolist())
+        assert test_coords == {3, 4}
+        assert test_coords.isdisjoint(train_coords)
+        assert test_coords.isdisjoint(val_coords)
+
+    buffer_mask = ~(masks.train | masks.val | masks.test)
+    assert buffer_mask.any()
+    assert not masks.scored[buffer_mask].any()
+
+
+def test_persisted_split_validation_rejects_mismatched_base_ids(dataset_config: DatasetConfig, quiet_logger: Logger) -> None:
+    pipeline = DatasetPipeline(dataset_config, quiet_logger)
+    _, stats = pipeline.run()
+    valid    = {name: list(ids) for name, ids in pipeline.split_base_ids.items()}
+
+    swapped = {
+        "train" : valid["train"],
+        "val"   : valid["test"],
+        "test"  : valid["val"],
+    }
+    with pytest.raises(ValueError):
+        DatasetPipeline(dataset_config, quiet_logger, stats=stats).run_with_base_ids(swapped)
+
+    with pytest.raises(ValueError):
+        DatasetPipeline(dataset_config, quiet_logger, stats=stats, evaluation_mode=True).build_evaluation_split(swapped, "test")
+
+    overlapping = {
+        "train" : valid["train"] + valid["val"][:1],
+        "val"   : valid["val"],
+        "test"  : valid["test"],
+    }
+    with pytest.raises(ValueError):
+        DatasetPipeline(dataset_config, quiet_logger, stats=stats).run_with_base_ids(overlapping)
+
+
+def test_plane_indices_tolerates_float32_noise() -> None:
+    base  = _synthetic_grid(6).astype(np.float64)
+    noisy = base + np.random.default_rng(11).uniform(-1e-7, 1e-7, size=base.shape)
+
+    assert np.array_equal(LatticePlanes.plane_indices(base), LatticePlanes.plane_indices(noisy))
+
+
+def test_extrapolated_planes_respects_octant_reflection_envelope() -> None:
+    targets = _synthetic_grid(8)
+    config  = SplitConfig(mode=SplitModes.planes, plane_stride=8, plane_offset=0, val_stride=8, val_offset=7, gap_width=1)
+    masks   = LatticePlanes.masks(targets, config)
+
+    test_no_octant = LatticePlanes.extrapolated_planes(targets, masks.train, masks.test_held, augment_octants=False)
+    test_octant    = LatticePlanes.extrapolated_planes(targets, masks.train, masks.test_held, augment_octants=True)
+    val_octant     = LatticePlanes.extrapolated_planes(targets, masks.train, masks.val_held,  augment_octants=True)
+
+    assert test_no_octant == {"x": [0.0], "y": [0.0], "z": [0.0]}
+    assert test_octant    == {"x": [],    "y": [],    "z": []}
+    assert val_octant     == {"x": [3.5], "y": [3.5], "z": [3.5]}

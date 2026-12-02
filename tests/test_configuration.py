@@ -2,8 +2,9 @@ from dataclasses import dataclass, field
 
 import pytest
 
-from configuration               import ModelConfigRegistry, TrainEntryConfig
+from configuration               import CrossValidationConfig, ModelConfigRegistry, SplitConfig, TrainEntryConfig
 from configuration.architectures import GPSCascadeConfig, GPSConfig
+from configuration.data          import SplitModes
 from pipelines.training.trainer  import OptimizerOverrideApplier
 from tools.runtime.config_cli    import ConfigCli
 
@@ -115,3 +116,21 @@ def test_configcli_mapping_roundtrip() -> None:
     mapping = ConfigCli.to_mapping(config)
     assert "training.loop.epochs" in mapping
     assert "model_name" in mapping
+
+
+def test_split_and_cv_config_defaults() -> None:
+    split = SplitConfig()
+    cv    = CrossValidationConfig()
+
+    assert split.mode         == SplitModes.planes
+    assert split.plane_stride == 6
+    assert split.plane_offset == 3
+    assert split.val_stride   == 12
+    assert split.val_offset   == 6
+    assert split.gap_width    == 1
+    assert split.block_bounds == (3, 6, 3, 6, 18, 36)
+    assert split.random_state == 42
+    assert not hasattr(split, "val_share")
+    assert cv.n_folds         == 6
+    assert cv.random_state    == 42
+    assert not hasattr(cv, "val_share")

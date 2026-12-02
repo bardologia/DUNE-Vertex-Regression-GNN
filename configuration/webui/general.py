@@ -214,15 +214,16 @@ class LaunchForms:
 
     pick_run : tuple[tuple[str, str], ...] = (("kind", "run"),)
 
-    ch_device    : tuple[tuple[str, str | list[str]], ...] = (("kind", "choice"), ("options", ["cuda", "cpu"]))
-    ch_data_term : tuple[tuple[str, str | list[str]], ...] = (("kind", "choice"), ("options", ["mse", "huber"]))
-    ch_plateau   : tuple[tuple[str, str | list[str]], ...] = (("kind", "choice"), ("options", ["min", "max"]))
-    ch_noise     : tuple[tuple[str, str | list[str]], ...] = (("kind", "choice"), ("options", ["multiplicative", "additive"]))
-    ch_split     : tuple[tuple[str, str | list[str]], ...] = (("kind", "choice"), ("options", ["test", "val", "train"]))
-    ch_scheduler : tuple[tuple[str, str | list[str]], ...] = (("kind", "choice"), ("options", ["reduce_on_plateau", "cosine_annealing", "linear", "polynomial", "exponential", "step", "constant"]))
-    ch_warmup    : tuple[tuple[str, str | list[str]], ...] = (("kind", "choice"), ("options", ["linear", "cosine", "exponential", "polynomial"]))
-    ch_clip      : tuple[tuple[str, str | list[str]], ...] = (("kind", "choice"), ("options", ["fixed", "adaptive_percentile", "adaptive_mean_std", "disabled"]))
-    ch_frame     : tuple[tuple[str, str | list[str]], ...] = (("kind", "choice"), ("options", ["isotropic", "axiswise"]))
+    ch_device     : tuple[tuple[str, str | list[str]], ...] = (("kind", "choice"), ("options", ["cuda", "cpu"]))
+    ch_data_term  : tuple[tuple[str, str | list[str]], ...] = (("kind", "choice"), ("options", ["mse", "huber"]))
+    ch_plateau    : tuple[tuple[str, str | list[str]], ...] = (("kind", "choice"), ("options", ["min", "max"]))
+    ch_noise      : tuple[tuple[str, str | list[str]], ...] = (("kind", "choice"), ("options", ["multiplicative", "additive"]))
+    ch_split      : tuple[tuple[str, str | list[str]], ...] = (("kind", "choice"), ("options", ["test", "val", "train"]))
+    ch_split_mode : tuple[tuple[str, str | list[str]], ...] = (("kind", "choice"), ("options", ["planes", "block"]))
+    ch_scheduler  : tuple[tuple[str, str | list[str]], ...] = (("kind", "choice"), ("options", ["reduce_on_plateau", "cosine_annealing", "linear", "polynomial", "exponential", "step", "constant"]))
+    ch_warmup     : tuple[tuple[str, str | list[str]], ...] = (("kind", "choice"), ("options", ["linear", "cosine", "exponential", "polynomial"]))
+    ch_clip       : tuple[tuple[str, str | list[str]], ...] = (("kind", "choice"), ("options", ["fixed", "adaptive_percentile", "adaptive_mean_std", "disabled"]))
+    ch_frame      : tuple[tuple[str, str | list[str]], ...] = (("kind", "choice"), ("options", ["isotropic", "axiswise"]))
 
     multi_splits : tuple[tuple[str, str | list[dict[str, str]]], ...] = (("kind", "multi"), ("empty", "select at least one split"), ("choices", [
         {"value": "train", "label": "train"},
@@ -244,7 +245,7 @@ class LaunchForms:
     num_rbf      : tuple[tuple[str, str | bool | int | list[int]], ...] = (("kind", "number"), ("int", True), ("min", 4), ("max", 64), ("presets", [8, 16, 32]))
     num_cpu      : tuple[tuple[str, str | bool | int | list[int]], ...] = (("kind", "number"), ("int", True), ("min", 1), ("max", 64), ("presets", [4, 8, 10, 16]))
     num_trials   : tuple[tuple[str, str | bool | int | list[int]], ...] = (("kind", "number"), ("int", True), ("min", 1), ("max", 1000), ("presets", [20, 50, 100, 200]))
-    num_folds    : tuple[tuple[str, str | bool | int | list[int]], ...] = (("kind", "number"), ("int", True), ("min", 2), ("max", 20), ("presets", [3, 5, 10]))
+    num_folds    : tuple[tuple[str, str | bool | int | list[int]], ...] = (("kind", "number"), ("int", True), ("min", 2), ("max", 20), ("presets", [3, 5, 6, 10]))
     num_trees    : tuple[tuple[str, str | bool | int | list[int]], ...] = (("kind", "number"), ("int", True), ("min", 100), ("max", 20000), ("presets", [1000, 2000, 3000, 5000]))
     num_rounds   : tuple[tuple[str, str | bool | int | list[int]], ...] = (("kind", "number"), ("int", True), ("min", 10), ("max", 1000), ("presets", [50, 100, 200]))
     num_topchan  : tuple[tuple[str, str | bool | int | list[int]], ...] = (("kind", "number"), ("int", True), ("min", 1), ("max", 32), ("presets", [3, 5, 8, 12]))
@@ -288,9 +289,13 @@ class LaunchForms:
                 "physics.efficiency_seed",
             ]},
             {"title": "Split", "fields": [
+                {"path": "split.mode", "widget": ch_split_mode},
                 "split.plane_stride",
                 "split.plane_offset",
-                "split.val_share",
+                "split.val_stride",
+                "split.val_offset",
+                "split.gap_width",
+                "split.block_bounds",
                 "split.random_state",
             ]},
             {"title": "Augmentation", "fields": [
@@ -554,7 +559,7 @@ class LaunchForms:
                 ]},
                 {"key": "folds", "title": "Folds", "panels": [
                     {"kind": "fields", "title": "Fold plan", "groups": [
-                        {"title": "Partitioning", "fields": ["cross_validation.val_share", "cross_validation.random_state"]},
+                        {"title": "Partitioning", "fields": ["cross_validation.random_state"]},
                     ]},
                 ]},
                 *training_sections,
