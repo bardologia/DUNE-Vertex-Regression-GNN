@@ -64,3 +64,22 @@ def test_data_loss_averages_only_scored_coordinates() -> None:
     result      = _loss(LossConfig())(predictions, batch)
     expected    = (((predictions - batch.y) ** 2)[scored.bool()]).mean()
     assert abs(result["total_loss"].item() - expected.item()) < 1e-5
+
+
+def test_euclidean_term_scales_partial_masks_to_3d_equivalent() -> None:
+    criterion     = _loss(LossConfig(euclidean_weight=1.0))
+    error         = 1.5
+    targets       = torch.zeros(1, 3)
+    pred_one_axis = torch.tensor([[error, 0.0, 0.0]])
+    pred_two_axes = torch.tensor([[error, error, 0.0]])
+    pred_all_axes = torch.tensor([[error, error, error]])
+    mask_one_axis = torch.tensor([[1.0, 0.0, 0.0]])
+    mask_two_axes = torch.tensor([[1.0, 1.0, 0.0]])
+    mask_all_axes = torch.tensor([[1.0, 1.0, 1.0]])
+
+    term_one_axis = criterion._euclidean_term(pred_one_axis, targets, mask_one_axis)
+    term_two_axes = criterion._euclidean_term(pred_two_axes, targets, mask_two_axes)
+    term_all_axes = criterion._euclidean_term(pred_all_axes, targets, mask_all_axes)
+
+    assert torch.isclose(term_one_axis, term_all_axes, atol=1e-6)
+    assert torch.isclose(term_two_axes, term_all_axes, atol=1e-6)

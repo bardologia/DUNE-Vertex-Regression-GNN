@@ -1,3 +1,4 @@
+import json
 import tempfile
 from pathlib import Path
 
@@ -15,63 +16,88 @@ def _lattice(count_per_axis: int = 12, spacing: float = 0.5) -> np.ndarray:
     return np.stack([grid.ravel() for grid in grids], axis=1)
 
 
-def test_lattice_planes_hold_every_stride_plane() -> None:
+def test_plane_split_keeps_train_val_and_test_planes_pairwise_disjoint(quiet_logger: Logger) -> None:
     targets = _lattice()
-    held    = LatticePlanes.held(targets, stride=6, offset=3)
+    n_folds = 6
 
-    for axis in range(3):
-        planes = np.unique(targets[held[:, axis], axis])
-        assert planes.tolist() == [1.5, 4.5]
+    for fold_index in range(n_folds):
+        split_config     = LatticePlanes.cv_split_config(n_folds, fold_index, 42)
+        train, val, test = PlaneSplitter(quiet_logger, split_config).split(targets)
+        masks            = LatticePlanes.masks(targets, split_config)
 
+        train_set = set(train.tolist())
+        val_set   = set(val.tolist())
+        test_set  = set(test.tolist())
 
-def test_scored_flags_cover_every_axis_of_train_events_and_only_held_axes_otherwise() -> None:
-    targets = _lattice()
-    held    = LatticePlanes.held(targets, stride=6, offset=3)
-    scored  = LatticePlanes.scored(targets, stride=6, offset=3)
+        assert train_set.isdisjoint(val_set)
+        assert train_set.isdisjoint(test_set)
+        assert val_set.isdisjoint(test_set)
+        assert not masks.val_held[train].any()
+        assert not masks.test_held[train].any()
+        assert masks.val_held[val].any(axis=1).all()
+        assert masks.test_held[test].any(axis=1).all()
 
-    train = ~held.any(axis=1)
-    assert scored[train].all()
-    assert (scored[~train] == held[~train]).all()
+        for axis in range(targets.shape[1]):
+            train_planes = set(np.unique(targets[train, axis]).tolist())
+            val_planes   = set(np.unique(targets[masks.val_held[:, axis], axis]).tolist())
+            test_planes  = set(np.unique(targets[masks.test_held[:, axis], axis]).tolist())
 
-
-def test_plane_split_keeps_held_planes_out_of_train(quiet_logger: Logger) -> None:
-    targets          = _lattice()
-    train, val, test = PlaneSplitter(quiet_logger, 6, 3, 0.5, 42).split(targets)
-    held             = LatticePlanes.held(targets, stride=6, offset=3)
-
-    assert set(train) | set(val) | set(test) == set(range(len(targets)))
-    assert not (set(train) & set(val)) and not (set(train) & set(test)) and not (set(val) & set(test))
-    assert not held[train].any()
-    assert held[val].any(axis=1).all() and held[test].any(axis=1).all()
-
-
-def test_plane_folds_hold_every_coordinate_once() -> None:
-    targets = _lattice()
-    counts  = sum(LatticePlanes.held(targets, stride=3, offset=offset).astype(int) for offset in range(3))
-
-    assert (counts == 1).all()
+            assert train_planes.isdisjoint(val_planes)
+            assert train_planes.isdisjoint(test_planes)
+            assert val_planes.isdisjoint(test_planes)
 
 
-def test_report_aggregates_across_folds(quiet_logger: Logger, tmp_path: Path) -> None:
+def test_plane_folds_score_every_coordinate_in_out_of_fold_test_once() -> None:
+    targets    = _lattice()
+    n_folds    = 6
+    oof_counts = np.zeros_like(targets, dtype=np.int64)
+
+    for fold_index in range(n_folds):
+        split_config = LatticePlanes.cv_split_config(n_folds, fold_index, 42)
+        masks        = LatticePlanes.masks(targets, split_config)
+        oof_counts  += (masks.test[:, None] & masks.scored).astype(np.int64)
+
+    assert (oof_counts == 1).all()
+
+
+def test_report_separates_interior_and_boundary_aggregates(quiet_logger: Logger, tmp_path: Path) -> None:
     fold_records = [
-        {"fold": 0, "run_directory": "a", "metrics": {"rms_3d": 10.0, "mae": 4.0, "count": 50}},
-        {"fold": 1, "run_directory": "b", "metrics": {"rms_3d": 12.0, "mae": 6.0, "count": 50}},
+        {"fold": 0, "regime": "boundary", "extrapolated_planes": {"x": [0.0], "y": [], "z": []}, "val_stride": 6, "val_offset": 3, "run_directory": "a", "metrics": {"rms_3d": 15.0, "mae": 6.0, "count": 50}},
+        {"fold": 1, "regime": "interior", "extrapolated_planes": {"x": [], "y": [], "z": []},    "val_stride": 6, "val_offset": 4, "run_directory": "b", "metrics": {"rms_3d": 10.0, "mae": 4.0, "count": 50}},
+        {"fold": 2, "regime": "interior", "extrapolated_planes": {"x": [], "y": [], "z": []},    "val_stride": 6, "val_offset": 5, "run_directory": "c", "metrics": {"rms_3d": 12.0, "mae": 5.0, "count": 50}},
     ]
-    report  = CrossValidationReport(tmp_path, quiet_logger, CrossValidationConfig(n_folds=2))
+    report  = CrossValidationReport(tmp_path, quiet_logger, CrossValidationConfig(n_folds=3))
     summary = report.build(fold_records)
 
-    assert summary["aggregate"]["rms_3d"]["mean"] == 11.0
-    assert summary["aggregate"]["mae"]["min"]     == 4.0
-    assert summary["aggregate"]["mae"]["max"]     == 6.0
-    assert (tmp_path / "cross_validation_metrics.json").exists()
-    assert (tmp_path / "cross_validation_report.md").exists()
+    assert summary["aggregate_interior"]["rms_3d"]["mean"] == 11.0
+    assert summary["aggregate_boundary"]["rms_3d"]["mean"] == 15.0
+    assert summary["aggregate"]["mae"]["min"]              == 4.0
+    assert summary["aggregate"]["mae"]["max"]              == 6.0
+
+    metrics_path = tmp_path / "cross_validation_metrics.json"
+    report_path  = tmp_path / "cross_validation_report.md"
+    assert metrics_path.exists()
+    assert report_path.exists()
+
+    payload = json.loads(metrics_path.read_text(encoding="utf-8"))
+    assert "val_share" not in payload
+    assert payload["aggregate_interior"]["rms_3d"]["mean"] == 11.0
+    assert payload["aggregate_boundary"]["rms_3d"]["mean"] == 15.0
+
+    markdown = report_path.read_text(encoding="utf-8")
+    assert "Validation share" not in markdown
+    assert "Regime" in markdown
+    assert "Aggregate across interior folds" in markdown
+    assert "Aggregate across boundary folds" in markdown
+    assert "Aggregate across all folds" in markdown
+    assert "x=0" in markdown
 
 
 def test_cv_folds_are_group_aware_on_base_event(dataset_config: DatasetConfig, quiet_logger: Logger, tmp_path: Path) -> None:
     entry                              = CrossValidationEntryConfig(model_name="graphsage")
     entry.dataset                      = dataset_config
     entry.dataset.data.augment_octants = True
-    entry.cross_validation             = CrossValidationConfig(n_folds=3, val_share=0.5)
+    entry.cross_validation             = CrossValidationConfig(n_folds=3)
     entry.training.io.log_base_dir     = tmp_path
 
     pipeline = CrossValidationPipeline(entry, logger=quiet_logger)
@@ -85,12 +111,13 @@ def test_cv_folds_are_group_aware_on_base_event(dataset_config: DatasetConfig, q
         train_ids      = set(base_ids[train_indices].tolist())
         validation_ids = set(base_ids[validation_indices].tolist())
         test_ids       = set(base_ids[test_indices].tolist())
-        held           = LatticePlanes.held(targets, stride=3, offset=fold_index)
+        masks          = LatticePlanes.masks(targets, pipeline.fold_configs[fold_index])
 
         assert train_ids.isdisjoint(validation_ids)
         assert train_ids.isdisjoint(test_ids)
         assert validation_ids.isdisjoint(test_ids)
-        assert not held[sorted(train_ids)].any()
+        assert not masks.test_held[sorted(train_ids)].any()
+        assert not masks.val_held[sorted(train_ids)].any()
 
 
 def test_pipeline_runs_two_folds(dataset_config: DatasetConfig, quiet_logger: Logger) -> None:
@@ -98,7 +125,7 @@ def test_pipeline_runs_two_folds(dataset_config: DatasetConfig, quiet_logger: Lo
     entry.dataset                        = dataset_config
     entry.dataset.data.subset_fraction   = 0.5
     entry.dataset.data.stats_sample_size = 16
-    entry.cross_validation               = CrossValidationConfig(n_folds=3, val_share=0.5)
+    entry.cross_validation               = CrossValidationConfig(n_folds=3)
 
     entry.training.loop.epochs             = 1
     entry.training.loop.batch_size         = 8
@@ -115,6 +142,13 @@ def test_pipeline_runs_two_folds(dataset_config: DatasetConfig, quiet_logger: Lo
 
         assert len(summary["folds"]) == 3
         assert "rms_3d" in summary["aggregate"]
+        assert "aggregate_interior" in summary
+        assert "aggregate_boundary" in summary
+        for record in summary["folds"]:
+            assert record["regime"] in ("interior", "boundary")
+            assert "extrapolated_planes" in record
+            assert "val_stride" in record
+            assert "val_offset" in record
         assert Path(summary["report_path"]).exists()
         assert Path(summary["metrics_path"]).exists()
 
@@ -124,7 +158,7 @@ def test_pna_pipeline_injects_degree_histogram_per_fold(dataset_config: DatasetC
     entry.dataset                        = dataset_config
     entry.dataset.data.subset_fraction   = 0.5
     entry.dataset.data.stats_sample_size = 16
-    entry.cross_validation               = CrossValidationConfig(n_folds=3, val_share=0.5)
+    entry.cross_validation               = CrossValidationConfig(n_folds=3)
 
     entry.training.loop.epochs             = 1
     entry.training.loop.batch_size         = 8

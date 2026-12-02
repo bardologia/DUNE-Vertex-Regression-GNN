@@ -91,7 +91,7 @@ class Loss:
 
     def _data_term(self, predictions: torch.Tensor, targets: torch.Tensor, scored: torch.Tensor) -> torch.Tensor:
         """Compute the masked mean elementwise regression loss over scored coordinates."""
-        return (self._elementwise(predictions, targets) * scored).sum() / scored.sum()
+        return (self._elementwise(predictions, targets) * scored).sum() / scored.sum().clamp_min(1.0)
 
     def _elementwise(self, predictions: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
         """Compute unreduced per-coordinate MSE or Huber loss.
@@ -115,8 +115,12 @@ class Loss:
         raise ValueError(f"Unknown loss data_term {self.config.data_term!r}; expected '{_LossConstants.mse_term}' or '{_LossConstants.huber_term}'.")
 
     def _euclidean_term(self, predictions: torch.Tensor, targets: torch.Tensor, scored: torch.Tensor) -> torch.Tensor:
-        """Compute the mean masked 3D Euclidean distance error in physical coordinates."""
-        return torch.sqrt(((predictions - targets).square() * scored).sum(dim=1) + LossSettings.epsilon).mean()
+        """Compute the mean masked 3D-equivalent Euclidean distance error in physical coordinates."""
+        axis_count      = targets.shape[1]
+        scored_count    = scored.sum(dim=1).clamp_min(1.0)
+        masked_sq_error = ((predictions - targets).square() * scored).sum(dim=1)
+        scaled_sq_error = masked_sq_error * (axis_count / scored_count)
+        return torch.sqrt(scaled_sq_error + LossSettings.epsilon).mean()
 
     def _light_falloff_term(self, predictions: torch.Tensor, data: Batch) -> torch.Tensor:
         """Compute the ``1 - r`` correlation penalty between observed light and inverse-square distance.
@@ -605,7 +609,7 @@ class Trainer:
         self.model.eval()
 
         weighted_loss     = 0.0
-        graph_count       = 0
+        scored_count      = 0.0
         coordinate_errors = CoordinateErrors()
 
         try:
@@ -616,13 +620,14 @@ class Trainer:
 
                     coordinate_errors.update(self._physical_residual(predictions, data.y), data.scored)
 
-                    weighted_loss += loss_dict[_LossConstants.total_loss_key].item() * data.num_graphs
-                    graph_count   += data.num_graphs
+                    batch_scored   = float(data.scored.sum().item())
+                    weighted_loss += loss_dict[_LossConstants.total_loss_key].item() * batch_scored
+                    scored_count  += batch_scored
         finally:
             if self.config.memory.clear_cache_after_eval:
                 self._clear_memory()
 
-        return {"avg_loss": weighted_loss / max(1, graph_count), "coordinate_errors": coordinate_errors.results()}
+        return {"avg_loss": weighted_loss / max(1.0, scored_count), "coordinate_errors": coordinate_errors.results()}
 
     def forward(self, data: Batch) -> tuple[torch.Tensor, dict[str, torch.Tensor]]:
         """Run the model forward pass and loss computation under the configured autocast context.

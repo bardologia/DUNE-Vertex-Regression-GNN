@@ -1,14 +1,43 @@
 import json
+import math
 from pathlib import Path
 
+import numpy as np
 import pytest
 import torch
 from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
+from torch_geometric.data                                   import Batch, Data
+from torch_geometric.loader                                 import DataLoader
 
-from configuration         import TrainEntryConfig
-from pipelines.training    import TrainingPipeline
-from tools.monitoring      import Logger
-from tools.runtime.run_tag import CompletionMarker
+from configuration                   import TrainEntryConfig, TrainingConfig
+from pipelines.dataset.normalization import FeatureGroupNormalizer, NormalizationStats
+from pipelines.shared.run_metadata   import LightweightRunContext
+from pipelines.training              import TrainingPipeline
+from pipelines.training.trainer      import Trainer
+from tools.monitoring                import Logger
+from tools.runtime.run_tag           import CompletionMarker
+
+
+class _ZeroPredictionModel(torch.nn.Module):
+    def __init__(self) -> None:
+        super().__init__()
+        self.encoder         = torch.nn.Linear(3, 3)
+        self.pool            = torch.nn.Identity()
+        self.norm            = torch.nn.Identity()
+        self.regression_head = torch.nn.Linear(3, 3)
+        self.graph_scalars   = None
+
+    def forward(self, data: Batch) -> torch.Tensor:
+        return torch.zeros((data.num_graphs, 3), dtype=data.y.dtype, device=data.y.device)
+
+
+def _identity_stats() -> NormalizationStats:
+    generator = np.random.default_rng(0)
+    node      = FeatureGroupNormalizer.fit(generator.normal(size=(64, 8)).astype(np.float32))
+    edge      = FeatureGroupNormalizer.fit(generator.normal(size=(64, 7)).astype(np.float32))
+    graph     = FeatureGroupNormalizer.fit(generator.normal(size=(64, 9)).astype(np.float32))
+    target    = FeatureGroupNormalizer.fit(generator.normal(size=(64, 3)).astype(np.float32))
+    return NormalizationStats(node, edge, graph, target)
 
 
 def _entry(parquet_store: Path, tmp_path: Path, model_name: str = "graphsage") -> TrainEntryConfig:
@@ -177,3 +206,28 @@ def test_resume_continues_from_the_saved_trainer_state(parquet_store: Path, tmp_
     summary = TrainingPipeline(resumed, logger=logger).run()
 
     assert len(summary["train_losses"]) == 3
+
+
+def test_evaluate_weights_by_scored_coordinates_not_batch_size(tmp_path: Path) -> None:
+    graphs = [
+        Data(x=torch.zeros(4, 8), edge_index=torch.zeros(2, 0, dtype=torch.long), y=torch.tensor([[1.0, 0.0, 0.0]]), scored=torch.tensor([[1.0, 0.0, 0.0]])),
+        Data(x=torch.zeros(4, 8), edge_index=torch.zeros(2, 0, dtype=torch.long), y=torch.tensor([[2.0, 2.0, 0.0]]), scored=torch.tensor([[1.0, 1.0, 0.0]])),
+        Data(x=torch.zeros(4, 8), edge_index=torch.zeros(2, 0, dtype=torch.long), y=torch.tensor([[3.0, 3.0, 3.0]]), scored=torch.tensor([[1.0, 1.0, 1.0]])),
+        Data(x=torch.zeros(4, 8), edge_index=torch.zeros(2, 0, dtype=torch.long), y=torch.tensor([[0.5, 4.0, 0.0]]), scored=torch.tensor([[0.0, 1.0, 0.0]])),
+    ]
+    config                           = TrainingConfig()
+    config.loop.device               = "cpu"
+    config.loop.tuning_mode          = True
+    config.loss.euclidean_weight     = 0.0
+    config.loss.light_falloff_weight = 0.0
+
+    logger  = Logger(log_dir="", name="train_eval_weight", level="ERROR")
+    context = LightweightRunContext(logger, tmp_path / "best.pt")
+    trainer = Trainer(_ZeroPredictionModel(), _identity_stats(), config, context)
+
+    single_result = trainer.evaluate(DataLoader(graphs, batch_size=1))
+    full_result   = trainer.evaluate(DataLoader(graphs, batch_size=len(graphs)))
+
+    expected = 52.0 / 7.0
+    assert math.isclose(single_result["avg_loss"], expected,                rel_tol=1e-6, abs_tol=1e-6)
+    assert math.isclose(single_result["avg_loss"], full_result["avg_loss"], rel_tol=1e-6, abs_tol=1e-6)
