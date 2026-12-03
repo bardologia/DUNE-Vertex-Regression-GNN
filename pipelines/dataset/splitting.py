@@ -12,12 +12,14 @@ from tools.monitoring.logger    import Logger
 
 @dataclass(frozen=True)
 class _SplittingRules:
-    """Structural bounds and cross-validation multipliers for lattice-plane splitting."""
+    """Structural bounds and cross-validation rules for lattice-plane splitting."""
 
     min_stride            : int = 2
     min_folds             : int = 2
-    bounds_per_axis       : int = 2
     val_stride_multiplier : int = 2
+    min_interior_folds    : int = 4
+    interior_margin       : int = 2
+    bounds_per_axis       : int = 2
     half_fold_divisor     : int = 2
 
 
@@ -105,13 +107,19 @@ class LatticePlanes:
         if not (0 <= fold_index < n_folds):
             raise ValueError(f"fold_index must satisfy 0 <= fold_index < n_folds ({n_folds}), got {fold_index}.")
 
-        base       = (fold_index + max(1, n_folds // _SplittingRules.half_fold_divisor)) % n_folds
-        val_offset = base + n_folds if base == 0 else base
+        base = (fold_index + max(1, n_folds // _SplittingRules.half_fold_divisor)) % n_folds
+        if n_folds < _SplittingRules.min_interior_folds:
+            val_stride = _SplittingRules.val_stride_multiplier * n_folds
+            val_offset = base + n_folds if base == 0 else base
+        else:
+            val_stride = n_folds
+            val_offset = 1 if base == 0 else (n_folds - _SplittingRules.interior_margin if base == n_folds - 1 else base)
+
         return SplitConfig(
             mode         = SplitModes.planes,
             plane_stride = n_folds,
             plane_offset = fold_index,
-            val_stride   = _SplittingRules.val_stride_multiplier * n_folds,
+            val_stride   = val_stride,
             val_offset   = val_offset,
             gap_width    = 1,
             random_state = random_state,

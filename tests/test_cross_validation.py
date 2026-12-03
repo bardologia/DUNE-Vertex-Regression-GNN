@@ -60,6 +60,26 @@ def test_plane_folds_score_every_coordinate_in_out_of_fold_test_once() -> None:
     assert (oof_counts == 1).all()
 
 
+def test_cv_split_config_six_folds_uses_interior_multi_plane_validation() -> None:
+    targets = _lattice(12)
+    n_folds = 6
+
+    for fold_index in range(n_folds):
+        split_config = LatticePlanes.cv_split_config(n_folds, fold_index, 42)
+        masks        = LatticePlanes.masks(targets, split_config)
+        cyclic       = min((split_config.val_offset - fold_index) % n_folds, (fold_index - split_config.val_offset) % n_folds)
+
+        assert split_config.val_stride == n_folds
+        assert 1 <= split_config.val_offset <= n_folds - 2
+        assert cyclic >= 2
+        assert not (masks.val_held & masks.test_held).any()
+
+        for axis in range(3):
+            val_planes = np.unique(targets[masks.val & masks.val_held[:, axis], axis])
+            assert len(val_planes) >= 2
+            assert float(np.var(val_planes)) > 0.0
+
+
 def test_report_separates_interior_and_boundary_aggregates(quiet_logger: Logger, tmp_path: Path) -> None:
     fold_records = [
         {"fold": 0, "regime": "boundary", "extrapolated_planes": {"x": [0.0], "y": [], "z": []}, "val_stride": 6, "val_offset": 3, "run_directory": "a", "metrics": {"rms_3d": 15.0, "mae": 6.0, "count": 50}},

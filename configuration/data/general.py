@@ -74,8 +74,8 @@ class SplitConfig:
     mode         : str             = "planes"
     plane_stride : int             = 6
     plane_offset : int             = 3
-    val_stride   : int             = 12
-    val_offset   : int             = 6
+    val_stride   : int             = 6
+    val_offset   : int             = 1
     gap_width    : int             = 1
     block_bounds : tuple[int, ...] = (3, 6, 3, 6, 18, 36)
     random_state : int             = 42

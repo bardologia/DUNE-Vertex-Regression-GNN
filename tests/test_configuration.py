@@ -125,8 +125,8 @@ def test_split_and_cv_config_defaults() -> None:
     assert split.mode         == SplitModes.planes
     assert split.plane_stride == 6
     assert split.plane_offset == 3
-    assert split.val_stride   == 12
-    assert split.val_offset   == 6
+    assert split.val_stride   == 6
+    assert split.val_offset   == 1
     assert split.gap_width    == 1
     assert split.block_bounds == (3, 6, 3, 6, 18, 36)
     assert split.random_state == 42
