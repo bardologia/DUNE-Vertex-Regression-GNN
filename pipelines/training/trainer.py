@@ -22,7 +22,7 @@ from tools.monitoring.inspection       import ModelSummary
 from tools.monitoring.logger           import LiveMonitor, Logger
 from tools.monitoring.resource_monitor import ResourceMonitor
 from tools.runtime.run_tag             import CompletionMarker
-from tools.training.checkpoint         import Checkpoint, TrainerState, WeightEma
+from tools.training.checkpoint         import Checkpoint, TrainerState
 from tools.training.gradients          import GradientClipper
 from tools.training.scheduling         import LearningRateScaler, Scheduler, Warmup
 from tools.training.stopping           import EarlyStopping
@@ -266,7 +266,7 @@ class OptimizerOverrideApplier:
 
 
 class Trainer:
-    """Executes epoch-based GNN training with AMP, EMA, gradient clipping, and checkpointing.
+    """Executes epoch-based GNN training with AMP, gradient clipping, and checkpointing.
 
     Attributes:
         config       : Full training configuration.
@@ -327,20 +327,20 @@ class Trainer:
             self._log_setup()
 
     def _build_components(self) -> None:
-        """Instantiate optimizer, scheduler, EMA, checkpointing, loss, and monitoring utilities."""
+        """Instantiate optimizer, scheduler, checkpointing, loss, and monitoring utilities."""
+
         cfg = self.config
 
         self.learning_rates   = LearningRateScaler(cfg.optimizer, cfg.loop)
-        self.optimizer        = torch.optim.AdamW(self._build_param_groups(), betas=cfg.optimizer.betas, eps=cfg.optimizer.eps)
+        self.optimizer        = torch.optim.AdamW(self._build_param_groups(), betas = cfg.optimizer.betas, eps = cfg.optimizer.eps)
         base_lrs              = [group["lr"] for group in self.optimizer.param_groups]
         self.warmup           = Warmup(cfg, self.logger, self.tracker)
         self.scheduler        = Scheduler(base_lrs, self.warmup, cfg, self.logger, self.tracker)
         self.early_stopping   = EarlyStopping(cfg, self.logger, self.tracker)
-        self.gradient_clipper = GradientClipper(cfg, self.logger, self.tracker, param_groups=self.optimizer.param_groups)
+        self.gradient_clipper = GradientClipper(cfg, self.logger, self.tracker, param_groups = self.optimizer.param_groups)
         self.criterion        = Loss(cfg.loss, self.stats, self.logger)
-        self.checkpoint       = Checkpoint(self.logger, self.tracker, str(self.run_metadata.checkpoint_path), min_delta=cfg.early_stopping.min_delta)
-        self.ema              = WeightEma(self.model, cfg.loop.ema_decay, cfg.loop.use_ema)
-        self.resource_monitor = ResourceMonitor(config=cfg.resources, logger=self.logger, tracker=self.tracker, step_getter=lambda: self.global_step)
+        self.checkpoint       = Checkpoint(self.logger, self.tracker, str(self.run_metadata.checkpoint_path), min_delta = cfg.early_stopping.min_delta)
+        self.resource_monitor = ResourceMonitor(config = cfg.resources, logger = self.logger, tracker = self.tracker, step_getter = lambda: self.global_step)
         self.vram_reservation = VramReservation(cfg.memory.reserve_vram, cfg.memory.vram_keep_free_gb, self.device, self.logger)
 
     def _build_param_groups(self) -> list[dict[str, Any]]:
@@ -390,7 +390,6 @@ class Trainer:
             "Epochs"            : self.epochs,
             "Validate every"    : self.validation_frequency,
             "Grad accumulation" : self.accumulation_steps,
-            "EMA"               : f"{cfg.loop.use_ema} (decay {cfg.loop.ema_decay})",
             "Resume"            : self.resume,
             "LR (encoder)"      : self.learning_rates.encoder,
             "LR (pool)"         : self.learning_rates.pool,
@@ -433,7 +432,7 @@ class Trainer:
         val_loader   : DataLoader | RepeatedBatchLoader,
         epoch        : int,
     ) -> tuple[float, float, dict[str, float]]:
-        """Run one training epoch and, when scheduled, evaluate EMA weights on validation data.
+        """Run one training epoch and, when scheduled, evaluate model weights on validation data.
 
         Args:
             train_loader : Loader yielding training graph batches.
@@ -443,19 +442,19 @@ class Trainer:
         Returns:
             Tuple of ``(train_loss, validation_loss, coordinate_errors)``.
         """
-        self.scheduler.step(epoch)
+
+        self.scheduler.step(epoch = epoch)
         self._apply_learning_rates()
         train_loader.dataset.set_epoch(epoch)
 
-        train_loss = self.train_epoch(train_loader, epoch)
+        train_loss = self.train_epoch(loader = train_loader, epoch = epoch)
 
-        if not self._validates_at(epoch):
+        if not self._validates_at(epoch = epoch):
             return train_loss, float("nan"), {}
 
-        with self.ema.applied(self.model):
-            evaluation = self.evaluate(val_loader)
+        evaluation = self.evaluate(loader = val_loader)
 
-        self.scheduler.step_metric(evaluation["avg_loss"])
+        self.scheduler.step_metric(metric = evaluation["avg_loss"])
         return train_loss, evaluation["avg_loss"], evaluation["coordinate_errors"]
 
     def train_epoch(self, loader: DataLoader | RepeatedBatchLoader, epoch: int) -> float:
@@ -575,9 +574,9 @@ class Trainer:
         self._finish_step()
 
     def _finish_step(self) -> None:
-        """Zero gradients, update EMA and warmup state, advance step counter, and refresh LRs."""
-        self.optimizer.zero_grad(set_to_none=True)
-        self.ema.update(self.model)
+        """Zero gradients, update warmup state, advance step counter, and refresh LRs."""
+
+        self.optimizer.zero_grad(set_to_none = True)
         self.warmup.step()
         self.global_step += 1
         self._apply_learning_rates()
@@ -718,7 +717,7 @@ class Trainer:
             self.logger.subsection(f"Epoch {epoch + 1} val {metric.upper():<4} x/y/z (m) = {self._coordinate_row(coordinate_errors, metric)}")
 
     def capture_state(self, epoch: int) -> dict[str, Any]:
-        """Snapshot evaluated EMA model weights alongside epoch and step metadata.
+        """Snapshot model weights alongside epoch and step metadata.
 
         Args:
             epoch : Zero-based epoch index being checkpointed.
@@ -726,8 +725,8 @@ class Trainer:
         Returns:
             Checkpoint payload containing cloned ``params``, ``epoch``, and ``global_step``.
         """
-        with self.ema.applied(self.model):
-            params = {name: tensor.detach().clone() for name, tensor in self.model.state_dict().items()}
+
+        params = {name: tensor.detach().clone() for name, tensor in self.model.state_dict().items()}
 
         return {
             "params"      : params,

@@ -1,10 +1,9 @@
-"""Best-model checkpointing, exponential moving average weights, and full trainer state snapshots."""
+"""Best-model checkpointing and full trainer state snapshots."""
 
 from __future__ import annotations
 
 import random
-from collections.abc import Iterator, Mapping
-from contextlib      import contextmanager
+from collections.abc import Mapping
 from pathlib         import Path
 
 import numpy as np
@@ -78,72 +77,9 @@ class Checkpoint:
 
     def load_state_dict(self, state: Mapping[str, object]) -> None:
         """Restore best validation loss and epoch index from a saved state dict."""
+
         self.best_val_loss = float(state["best_val_loss"])
         self.best_epoch    = int(state["best_epoch"])
-
-
-class WeightEma:
-    """Maintains an exponential moving average shadow copy of model parameters."""
-
-    def __init__(self, model: nn.Module, decay: float, enabled: bool) -> None:
-        """Initialize shadow parameters cloned from model when EMA is enabled.
-
-        Args:
-            model   : PyTorch module whose parameters are tracked.
-            decay   : Exponential smoothing factor in [0, 1).
-            enabled : Whether shadow weights are maintained and applied.
-        """
-        self.decay   = float(decay)
-        self.enabled = bool(enabled)
-        self.shadow  : dict[str, torch.Tensor] = {name: parameter.detach().clone() for name, parameter in model.named_parameters()} if self.enabled else {}
-
-    @torch.no_grad()
-    def update(self, model: nn.Module) -> None:
-        """Blend live model parameters into the EMA shadow tensors."""
-        if not self.enabled:
-            return
-
-        for name, parameter in model.named_parameters():
-            self.shadow[name].mul_(self.decay).add_(parameter.detach(), alpha=1.0 - self.decay)
-
-    @contextmanager
-    def applied(self, model: nn.Module) -> Iterator[None]:
-        """Temporarily swap EMA shadow weights into model for evaluation and restore live weights on exit."""
-        if not self.enabled:
-            yield
-            return
-
-        with torch.no_grad():
-            backup = {name: parameter.detach().clone() for name, parameter in model.named_parameters()}
-            for name, parameter in model.named_parameters():
-                parameter.copy_(self.shadow[name])
-
-        try:
-            yield
-        finally:
-            with torch.no_grad():
-                for name, parameter in model.named_parameters():
-                    parameter.copy_(backup[name])
-
-    def state_dict(self) -> dict[str, dict[str, torch.Tensor]]:
-        """Return the shadow parameter dictionary for checkpoint persistence."""
-        return {"shadow": self.shadow}
-
-    def load_state_dict(self, state: Mapping[str, dict[str, torch.Tensor]]) -> None:
-        """Restore EMA shadow tensors, failing loudly if enabled flag mismatches saved state.
-
-        Args:
-            state : State mapping produced by state_dict().
-
-        Raises:
-            ValueError : If self.enabled does not match whether saved state holds EMA weights.
-        """
-        shadow = state["shadow"]
-
-        if self.enabled != bool(shadow):
-            raise ValueError("use_ema does not match the saved trainer state; resume with the same use_ema setting")
-
-        self.shadow = {name: tensor.to(self.shadow[name].device).clone() for name, tensor in shadow.items()}
 
 
 class TrainerState:
@@ -152,11 +88,13 @@ class TrainerState:
     @staticmethod
     def path(run_dir: str | Path) -> Path:
         """Return the canonical resumable state file path inside run_dir."""
+
         return Path(run_dir) / IoNames.trainer_state_file
 
     @staticmethod
     def _rng_state(loader_generator: torch.Generator | None) -> dict[str, object]:
         """Capture Torch, CUDA, NumPy, Python, and optional DataLoader generator RNG states."""
+
         return {
             "torch"  : torch.get_rng_state(),
             "cuda"   : torch.cuda.get_rng_state_all() if torch.cuda.is_available() else [],
@@ -168,12 +106,12 @@ class TrainerState:
     @staticmethod
     def capture(trainer: object, epoch: int, loader_generator: torch.Generator | None = None) -> dict[str, object]:
         """Snapshot every stateful trainer component, loss history, and RNG stream at epoch."""
+
         return {
             "epoch"            : int(epoch),
             "global_step"      : int(trainer.global_step),
             "model"            : trainer.model.state_dict(),
             "optimizer"        : trainer.optimizer.state_dict(),
-            "ema"              : trainer.ema.state_dict(),
             "warmup"           : trainer.warmup.state_dict(),
             "scheduler"        : trainer.scheduler.state_dict(),
             "early_stopping"   : trainer.early_stopping.state_dict(),
@@ -187,13 +125,15 @@ class TrainerState:
     @staticmethod
     def save(trainer: object, epoch: int, path: str | Path, loader_generator: torch.Generator | None = None) -> None:
         """Serialize a complete resumable trainer snapshot to path."""
+
         destination = Path(path)
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        torch.save(TrainerState.capture(trainer, epoch, loader_generator), str(destination))
+        destination.parent.mkdir(parents = True, exist_ok = True)
+        torch.save(TrainerState.capture(trainer = trainer, epoch = epoch, loader_generator = loader_generator), str(destination))
 
     @staticmethod
     def _restore_rng(rng: Mapping[str, object], loader_generator: torch.Generator | None) -> None:
         """Restore Torch, CUDA, NumPy, Python, and optional DataLoader generator RNG states."""
+
         torch.set_rng_state(rng["torch"])
 
         if rng["cuda"] and torch.cuda.is_available():
@@ -208,11 +148,11 @@ class TrainerState:
     @staticmethod
     def restore(trainer: object, path: str | Path, loader_generator: torch.Generator | None = None) -> int:
         """Restore trainer state and RNG streams from path and return the next epoch index."""
-        state = torch.load(str(path), map_location="cpu", weights_only=False)
+
+        state = torch.load(str(path), map_location = "cpu", weights_only = False)
 
         trainer.model.load_state_dict(state["model"])
         trainer.optimizer.load_state_dict(state["optimizer"])
-        trainer.ema.load_state_dict(state["ema"])
         trainer.warmup.load_state_dict(state["warmup"])
         trainer.scheduler.load_state_dict(state["scheduler"])
         trainer.early_stopping.load_state_dict(state["early_stopping"])
@@ -223,6 +163,6 @@ class TrainerState:
         trainer.val_losses   = list(state["val_losses"])
         trainer.global_step  = int(state["global_step"])
 
-        TrainerState._restore_rng(state["rng"], loader_generator)
+        TrainerState._restore_rng(rng = state["rng"], loader_generator = loader_generator)
 
         return int(state["epoch"]) + 1

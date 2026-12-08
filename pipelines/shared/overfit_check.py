@@ -135,7 +135,6 @@ class OverfitCheck:
 
         config.loop.epochs               = self.planned_epochs
         config.loop.validation_frequency = self.planned_epochs
-        config.loop.use_ema              = False
         config.loop.resume               = False
         config.loop.tuning_mode          = True
 
@@ -154,7 +153,6 @@ class OverfitCheck:
 
         self.record("optimizer.weight_decay",         0.0)
         self.record("optimizer.reference_batch_size", gate_batch)
-        self.record("loop.use_ema",                   False)
         self.record("warmup.warmup_enabled",          False)
         self.record("scheduler.type",                 _OverfitGateConstants.scheduler_type)
         self.record("early_stopping.restore_best",    False)

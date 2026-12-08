@@ -1,6 +1,6 @@
-"""Exports for training checkpoints, EMA, gradient clipping, scheduling, stopping, and VRAM tools."""
+"""Exports for training checkpoints, gradient clipping, scheduling, stopping, and VRAM tools."""
 
-from .checkpoint       import Checkpoint, TrainerState, WeightEma
+from .checkpoint       import Checkpoint, TrainerState
 from .gradients        import GradientClipper
 from .scheduling       import LearningRateScaler, Scheduler, Warmup
 from .stopping         import EarlyStopping
@@ -14,6 +14,5 @@ __all__ = [
     "GradientClipper",
     "Checkpoint",
     "TrainerState",
-    "WeightEma",
     "VramReservation",
 ]

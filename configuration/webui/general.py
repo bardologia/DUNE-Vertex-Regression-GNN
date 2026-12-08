@@ -398,9 +398,6 @@ class LaunchForms:
                 "loop.pin_memory",
                 "loop.persistent_workers",
             ]},
-            {"title": "Weight averaging", "fields": [
-                {"gate": "loop.use_ema", "fields": ["loop.ema_decay"]},
-            ]},
             {"title": "Robustness", "fields": [
                 "loop.resume",
                 "loop.abort_on_nonfinite_loss",

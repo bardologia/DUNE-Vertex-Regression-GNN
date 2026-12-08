@@ -117,7 +117,7 @@ class LossConfig:
 
 @dataclass
 class TrainingLoopConfig:
-    """Core training loop budget, device, DataLoader, EMA, and robustness flags."""
+    """Core training loop budget, device, DataLoader, and robustness flags."""
 
     epochs                      : int  = 65
     batch_size                  : int  = 15
@@ -131,12 +131,10 @@ class TrainingLoopConfig:
     pin_memory         : bool = True
     persistent_workers : bool = True
 
-    use_ema                 : bool  = True
-    ema_decay               : float = 0.999
-    resume                  : bool  = False
-    abort_on_nonfinite_loss : bool  = True
-    log_debug               : bool  = False
-    tuning_mode             : bool  = False
+    resume                  : bool = False
+    abort_on_nonfinite_loss : bool = True
+    log_debug               : bool = False
+    tuning_mode             : bool = False
 
 
 @dataclass

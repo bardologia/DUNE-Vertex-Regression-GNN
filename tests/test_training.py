@@ -159,33 +159,22 @@ def test_validation_frequency_skips_intermediate_epochs(parquet_store: Path, tmp
     assert torch.isfinite(torch.tensor(summary["val_losses"][2]))
 
 
-def test_ema_produces_a_finite_validation_loss(parquet_store: Path, tmp_path: Path) -> None:
-    entry                         = _entry(parquet_store, tmp_path)
-    entry.training.loop.use_ema   = True
-    entry.training.loop.ema_decay = 0.9
-
-    logger  = Logger(log_dir="", name="train_ema", level="ERROR")
-    summary = TrainingPipeline(entry, logger=logger).run()
-
-    assert torch.isfinite(torch.tensor(summary["best_val_loss"]))
-
-
-def test_ema_checkpoint_stores_the_evaluated_shadow_weights(parquet_store: Path, tmp_path: Path) -> None:
-    entry                         = _entry(parquet_store, tmp_path)
-    entry.training.loop.use_ema   = True
-    entry.training.loop.ema_decay = 0.9
-
-    logger = Logger(log_dir="", name="train_ema_ckpt", level="ERROR")
-    TrainingPipeline(entry, logger=logger).run()
+def test_checkpoint_stores_live_evaluated_model_weights(parquet_store: Path, tmp_path: Path) -> None:
+    entry  = _entry(parquet_store, tmp_path)
+    logger = Logger(log_dir = "", name = "train_ckpt", level = "ERROR")
+    TrainingPipeline(entry, logger = logger).run()
 
     best_path = next((tmp_path / "runs").rglob("best_model.pt"))
     last_path = next((tmp_path / "runs").rglob("last.pt"))
-    best      = torch.load(best_path, map_location="cpu", weights_only=False)
-    state     = torch.load(last_path, map_location="cpu", weights_only=False)
-    shadow    = state["ema"]["shadow"]
+    best      = torch.load(best_path, map_location = "cpu", weights_only = False)
+    state     = torch.load(last_path, map_location = "cpu", weights_only = False)
 
-    assert all(torch.equal(best["params"][name], tensor) for name, tensor in shadow.items())
-    assert any(not torch.equal(state["model"][name], tensor) for name, tensor in shadow.items())
+    expected_state_keys = {
+        "epoch", "global_step", "model", "optimizer", "warmup", "scheduler",
+        "early_stopping", "checkpoint", "gradient_clipper", "train_losses", "val_losses", "rng",
+    }
+    assert set(state) == expected_state_keys
+    assert all(torch.equal(best["params"][name], tensor) for name, tensor in state["model"].items())
 
 
 def test_resume_continues_from_the_saved_trainer_state(parquet_store: Path, tmp_path: Path) -> None:
