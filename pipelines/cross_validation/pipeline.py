@@ -45,7 +45,6 @@ class _CrossValidationConstants:
     regime_column     : str             = "Regime"
     interior_regime   : str             = "interior"
     boundary_regime   : str             = "boundary"
-    val_stride_factor : int             = 2
     train_split       : str             = "train"
     cpu_device        : str             = "cpu"
     test_stage_name   : str             = "cross_validation_test"
@@ -144,8 +143,8 @@ class CrossValidationReport:
         Returns:
             Path to the written Markdown report.
         """
-        val_stride = _CrossValidationConstants.val_stride_factor * self.config.n_folds
-        document   = MarkdownDoc(title="Cross-Validation Report")
+        val_stride = fold_records[0]["val_stride"] if fold_records else LatticePlanes.cv_split_config(self.config.n_folds, 0, self.config.random_state).val_stride
+        document   = MarkdownDoc(title = "Cross-Validation Report")
         document.bold_kv("Folds", self.config.n_folds)
         document.bold_kv("Fold layout", f"fold k holds test planes index % {self.config.n_folds} == k and disjoint interior validation planes (val_stride = {val_stride}); each axis is scored only on its held-out coordinates, with 100% out-of-fold test coverage across folds")
         document.blank()

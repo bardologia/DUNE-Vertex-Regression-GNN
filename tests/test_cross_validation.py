@@ -106,11 +106,18 @@ def test_report_separates_interior_and_boundary_aggregates(quiet_logger: Logger,
 
     markdown = report_path.read_text(encoding="utf-8")
     assert "Validation share" not in markdown
+    assert "(val_stride = 6)" in markdown
     assert "Regime" in markdown
     assert "Aggregate across interior folds" in markdown
     assert "Aggregate across boundary folds" in markdown
     assert "Aggregate across all folds" in markdown
     assert "x=0" in markdown
+
+    k6_dir      = tmp_path / "k6"
+    k6_dir.mkdir()
+    k6_summary  = CrossValidationReport(k6_dir, quiet_logger, CrossValidationConfig(n_folds = 6)).build(fold_records)
+    k6_markdown = Path(k6_summary["report_path"]).read_text(encoding = "utf-8")
+    assert "(val_stride = 6)" in k6_markdown
 
 
 def test_cv_folds_are_group_aware_on_base_event(dataset_config: DatasetConfig, quiet_logger: Logger, tmp_path: Path) -> None:
