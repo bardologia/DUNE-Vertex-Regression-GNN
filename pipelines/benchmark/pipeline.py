@@ -167,8 +167,7 @@ class BenchmarkPipeline:
         """Execute all configured benchmark stages and return comparison artifact paths.
 
         Returns:
-            Dictionary containing ``run_directory``, ``report_path``, ``summary_path``,
-            and ``ranked`` model records.
+            Dictionary containing ``run_directory``, ``report_path``, ``summary_path``, and ``ranked`` model records.
 
         Raises:
             SystemExit : If the overfit gate fails while ``overfit.abort_on_fail`` is enabled.

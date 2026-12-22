@@ -576,8 +576,7 @@ class Graph:
             light     : Per-channel light intensities with shape ``(C,)``.
 
         Returns:
-            PyTorch Geometric ``Data`` graph containing ``x``, ``edge_index``, ``edge_attr``,
-            and optionally ``graph_attr``.
+            PyTorch Geometric ``Data`` graph containing ``x``, ``edge_index``, ``edge_attr``, and optionally ``graph_attr``.
         """
         positions = np.asarray(positions, dtype=np.float32)
         light     = np.maximum(np.asarray(light, dtype=np.float32), 0.0)
