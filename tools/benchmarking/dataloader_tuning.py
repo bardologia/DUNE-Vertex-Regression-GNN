@@ -370,8 +370,8 @@ class DataLoaderSweep:
     def _measure_spec(self, spec: LoaderSpec) -> dict[str, object]:
         """Benchmark one LoaderSpec and label OOM failures without aborting the sweep."""
         try:
-            record: dict[str, object] = dict(self.benchmark.measure(spec))
-            record["status"]          = "ok"
+            record           : dict[str, object] = dict(self.benchmark.measure(spec))
+            record["status"] = "ok"
             return record
         except torch.cuda.OutOfMemoryError:
             torch.cuda.empty_cache()

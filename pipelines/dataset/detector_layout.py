@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-import numpy as np
+import numpy  as np
 import pandas as pd
 
 from configuration.data.general import ApexModuleGeometry, ChannelBins, ChannelMappingChecks, CoordinateAxes

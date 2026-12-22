@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from pathlib         import Path
 
-import numpy as np
+import numpy  as np
 import pandas as pd
 from torch_geometric.loader import DataLoader as GraphDataLoader
 

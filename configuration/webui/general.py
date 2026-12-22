@@ -498,14 +498,14 @@ class LaunchForms:
 
     layouts : tuple[tuple[str, dict[str, object]], ...] = (
         ("train", {
-            "essentials": [
+            "essentials" : [
                 "run_name",
                 {"path": "seed", "widget": num_seed},
                 "tensorboard",
                 "infer_after",
                 *universal_essentials,
             ],
-            "sections": [
+            "sections"   : [
                 {"key": "model", "title": "Model", "panels": [
                     {"kind": "special", "panel": "model_card", "fields": ["model_name"]},
                     {"kind": "fields", "title": "Architecture", "groups": [
@@ -516,14 +516,14 @@ class LaunchForms:
             ],
         }),
         ("tune", {
-            "essentials": [
+            "essentials" : [
                 {"path": "tuning.n_trials",   "widget": num_trials},
                 {"path": "tuning.epochs",     "widget": num_epochs},
                 {"path": "tuning.batch_size", "widget": num_batch},
                 {"path": "dataset.data.parquet_store_dir"},
                 {"path": "training.loop.device", "widget": ch_device},
             ],
-            "sections": [
+            "sections"   : [
                 {"key": "model", "title": "Model", "panels": [
                     {"kind": "special", "panel": "model_card", "fields": ["model_name"]},
                 ]},
@@ -541,13 +541,13 @@ class LaunchForms:
             ],
         }),
         ("cross_validate", {
-            "essentials": [
+            "essentials" : [
                 "run_name",
                 {"path": "seed",                     "widget": num_seed},
                 {"path": "cross_validation.n_folds", "widget": num_folds},
                 *universal_essentials,
             ],
-            "sections": [
+            "sections"   : [
                 {"key": "model", "title": "Model", "panels": [
                     {"kind": "special", "panel": "model_card", "fields": ["model_name"]},
                     {"kind": "fields", "title": "Architecture", "groups": [
@@ -563,7 +563,7 @@ class LaunchForms:
             ],
         }),
         ("benchmark", {
-            "essentials": [
+            "essentials" : [
                 "run_name",
                 {"path": "seed", "widget": num_seed},
                 "resume",
@@ -571,7 +571,7 @@ class LaunchForms:
                 {"path": "training.io.log_base_dir"},
                 {"path": "training.loop.device", "widget": ch_device},
             ],
-            "sections": [
+            "sections"   : [
                 {"key": "zoo", "title": "Model zoo", "panels": [
                     {"kind": "special", "panel": "model_toggle", "fields": ["skip_models"]},
                     {"kind": "fields", "title": "Capacity matching", "groups": [
@@ -624,7 +624,7 @@ class LaunchForms:
             ],
         }),
         ("baseline", {
-            "essentials": [
+            "essentials" : [
                 "run_name",
                 {"path": "seed",                     "widget": num_seed},
                 {"path": "models",                   "widget": multi_baselines},
@@ -632,7 +632,7 @@ class LaunchForms:
                 {"path": "dataset.data.parquet_store_dir"},
                 {"path": "baseline.io.log_base_dir"},
             ],
-            "sections": [
+            "sections"   : [
                 {"key": "search", "title": "Search", "panels": [
                     {"kind": "fields", "title": "Optuna study", "groups": [
                         {"title": "Sampler", "fields": ["baseline.search.startup_trials", "baseline.search.random_state"]},
@@ -672,7 +672,7 @@ class LaunchForms:
             ],
         }),
         ("explain", {
-            "essentials": [
+            "essentials" : [
                 {"path": "run_directory", "widget": pick_run},
                 {"path": "device",        "widget": ch_device},
                 {"path": "split",         "widget": ch_split},
@@ -680,7 +680,7 @@ class LaunchForms:
                 "run_name",
                 "max_events",
             ],
-            "sections": [
+            "sections"   : [
                 {"key": "methods", "title": "Attribution", "panels": [
                     {"kind": "fields", "title": "Attribution methods", "groups": [
                         {"title": "Permutation", "fields": [

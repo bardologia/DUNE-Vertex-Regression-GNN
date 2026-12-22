@@ -4,10 +4,10 @@ import numpy as np
 import pytest
 import torch
 
-from configuration     import DatasetConfig, SplitConfig
+from configuration      import DatasetConfig, SplitConfig
 from configuration.data import SplitModes
-from pipelines.dataset import DatasetPipeline, FeatureLayout, FeatureSchema, Graph, GraphDataset, LatticePlanes
-from tools.monitoring  import Logger
+from pipelines.dataset  import DatasetPipeline, FeatureLayout, FeatureSchema, Graph, GraphDataset, LatticePlanes
+from tools.monitoring   import Logger
 
 
 def test_graph_builder_shapes() -> None:

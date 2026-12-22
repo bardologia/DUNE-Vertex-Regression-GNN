@@ -1,9 +1,9 @@
 import shutil
 from pathlib import Path
 
-import numpy as np
-import pandas as pd
-import pyarrow as pa
+import numpy           as np
+import pandas          as pd
+import pyarrow         as pa
 import pyarrow.parquet as pa_parquet
 import pytest
 
@@ -116,7 +116,7 @@ def test_writer_deduplicates_identical_events_and_keeps_distinct_light(tmp_path:
     shutil.copy(first,  raw_directory / f"{first.stem}(1).csv")
     shutil.copy(second, raw_directory / second.name)
 
-    altered                 = pd.read_csv(first)
+    altered                     = pd.read_csv(first)
     altered.loc[0, "ly_amount"] = altered.loc[0, "ly_amount"] + 1
     altered.to_csv(raw_directory / f"{first.stem}_alt.csv", index=False)
 

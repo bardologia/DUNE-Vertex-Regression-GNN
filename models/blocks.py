@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 
 import torch
-import torch.nn as nn
+import torch.nn            as nn
 import torch.nn.functional as F
 from torch_geometric.data  import Batch, Data
 from torch_geometric.nn    import GATv2Conv, SAGPooling, Set2Set

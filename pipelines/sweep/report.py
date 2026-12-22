@@ -11,7 +11,7 @@ from typing          import Any
 
 import matplotlib
 import matplotlib.pyplot as plt
-import numpy as np
+import numpy             as np
 from matplotlib.axes import Axes
 
 from configuration.data.general      import CoordinateAxes

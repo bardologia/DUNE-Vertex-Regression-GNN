@@ -91,7 +91,7 @@ class ConfigCli(Generic[ConfigType]):
         """
         self.config    : ConfigType        = config
         self.overrides : dict[str, object] = {}
-        self.parser                        = argparse.ArgumentParser(description=description, add_help=False, allow_abbrev=False)
+        self.parser    = argparse.ArgumentParser(description=description, add_help=False, allow_abbrev=False)
 
         self.parser.add_argument(CliSettings.help_config_flag, action="store_true", dest="_help_config")
         self.parser.add_argument(*CliSettings.detach_flags, action="store_true", dest="_detach")

@@ -9,9 +9,9 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses        import dataclass
 from pathlib            import Path
 
-import numpy as np
-import pandas as pd
-import pyarrow as pa
+import numpy           as np
+import pandas          as pd
+import pyarrow         as pa
 import pyarrow.parquet as pa_parquet
 
 from configuration.data.general        import ChannelBins, CoordinateAxes, StoreLayout
@@ -219,8 +219,8 @@ class ParquetDatasetWriter:
         symbol                                                                  = dict(StoreLayout.octant_symbols)
 
         for event_id in range(len(target_array)):
-            base_x, base_y, base_z                 = target_array[event_id]
-            emitted_targets : set[tuple[float, ...]] = set()
+            base_x, base_y, base_z = target_array[event_id]
+            emitted_targets        : set[tuple[float, ...]] = set()
             for sign_x, sign_y, sign_z in itertools.product(StoreLayout.octant_signs, repeat=len(CoordinateAxes.names)):
                 reflected_x = float(sign_x * base_x) + 0.0
                 reflected_y = float(sign_y * base_y) + 0.0

@@ -115,7 +115,7 @@ class FeatureGroupNormalizer:
         matrix             = np.asarray(matrix)
         number_of_channels = matrix.shape[1]
 
-        methods   : list[str] = []
+        methods               : list[str] = []
         centers               = np.zeros(number_of_channels, dtype=np.float32)
         scales                = np.zeros(number_of_channels, dtype=np.float32)
         log_masks             = np.zeros(number_of_channels, dtype=bool)

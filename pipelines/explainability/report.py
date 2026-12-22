@@ -9,7 +9,7 @@ from dataclasses     import dataclass
 from pathlib         import Path
 
 import matplotlib.pyplot as plt
-import numpy as np
+import numpy             as np
 import shap
 
 from configuration.data.general           import CoordinateAxes

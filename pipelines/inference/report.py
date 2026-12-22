@@ -8,7 +8,7 @@ from pathlib         import Path
 
 import matplotlib
 import matplotlib.pyplot as plt
-import numpy as np
+import numpy             as np
 import torch
 from matplotlib.animation        import FuncAnimation, PillowWriter
 from matplotlib.artist           import Artist
