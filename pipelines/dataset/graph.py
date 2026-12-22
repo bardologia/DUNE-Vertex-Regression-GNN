@@ -253,14 +253,7 @@ class EdgeFeatures(GraphAssembler):
         distance    = neighbor_distances_without_self.reshape(-1).astype(np.float64)
         return source, destination, distance
 
-    def _append_pairs(
-        self,
-        positions                : np.ndarray,
-        pairs                    : tuple[np.ndarray, np.ndarray],
-        source_node_indices      : np.ndarray,
-        destination_node_indices : np.ndarray,
-        distance                 : np.ndarray,
-    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    def _append_pairs(self, positions: np.ndarray, pairs: tuple[np.ndarray, np.ndarray], source_node_indices: np.ndarray, destination_node_indices: np.ndarray, distance: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Appends explicit edge pairs and their Euclidean lengths to existing edge arrays."""
         extra_source, extra_destination = pairs
         extra_distance                  = np.linalg.norm(positions[extra_destination] - positions[extra_source], axis=1).astype(np.float64)
@@ -299,14 +292,7 @@ class EdgeFeatures(GraphAssembler):
         gamma   = 1.0 / (spacing ** 2 + GraphSettings.epsilon)
         return np.exp(-gamma * (distance[:, None] - centers[None, :]) ** 2)
 
-    def _edge_components(
-        self,
-        positions                : np.ndarray,
-        light                    : np.ndarray,
-        source_node_indices      : np.ndarray,
-        destination_node_indices : np.ndarray,
-        distance                 : np.ndarray,
-    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray | None]:
+    def _edge_components(self, positions: np.ndarray, light: np.ndarray, source_node_indices: np.ndarray, destination_node_indices: np.ndarray, distance: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray | None]:
         """Compute directional and symmetric edge feature components for one edge set.
 
         Args:
@@ -333,28 +319,14 @@ class EdgeFeatures(GraphAssembler):
 
         return displacement, distance_column, inverse_square_distance, light_gradient, light_similarity, distance_rbf
 
-    def _assemble(
-        self,
-        displacement            : np.ndarray,
-        distance                : np.ndarray,
-        inverse_square_distance : np.ndarray,
-        light_gradient          : np.ndarray,
-        light_similarity        : np.ndarray,
-        distance_rbf            : np.ndarray | None,
-    ) -> np.ndarray:
+    def _assemble(self, displacement: np.ndarray, distance: np.ndarray, inverse_square_distance: np.ndarray, light_gradient: np.ndarray, light_similarity: np.ndarray, distance_rbf: np.ndarray | None) -> np.ndarray:
         """Concatenates all active edge feature blocks into a float32 feature matrix."""
         columns = [distance, displacement, inverse_square_distance, light_gradient, light_similarity]
         if distance_rbf is not None:
             columns.append(distance_rbf)
         return np.column_stack(columns).astype(np.float32)
 
-    def _interleave_bidirectional(
-        self,
-        source_node_indices      : np.ndarray,
-        destination_node_indices : np.ndarray,
-        forward_features         : np.ndarray,
-        reverse_features         : np.ndarray,
-    ) -> tuple[torch.Tensor, torch.Tensor]:
+    def _interleave_bidirectional(self, source_node_indices: np.ndarray, destination_node_indices: np.ndarray, forward_features: np.ndarray, reverse_features: np.ndarray) -> tuple[torch.Tensor, torch.Tensor]:
         """Interleave forward and reverse edges with their corresponding feature rows.
 
         Args:
@@ -383,14 +355,7 @@ class EdgeFeatures(GraphAssembler):
         edge_attr  = torch.tensor(interleaved_features, dtype=torch.float32)
         return edge_index, edge_attr
 
-    def build(
-        self,
-        positions          : np.ndarray,
-        light              : np.ndarray,
-        neighbor_distances : np.ndarray,
-        neighbor_indices   : np.ndarray,
-        extra_pairs        : tuple[np.ndarray, np.ndarray] | None = None,
-    ) -> tuple[torch.Tensor, torch.Tensor]:
+    def build(self, positions: np.ndarray, light: np.ndarray, neighbor_distances: np.ndarray, neighbor_indices: np.ndarray, extra_pairs: tuple[np.ndarray, np.ndarray] | None = None) -> tuple[torch.Tensor, torch.Tensor]:
         """Constructs edge connectivity and edge attributes for one event graph.
 
         Args:
@@ -498,13 +463,7 @@ class GlobalNode(GraphAssembler):
         light     = np.append(light, light.mean()).astype(np.float32)
         return positions, light
 
-    def extend_neighbors(
-        self,
-        positions          : np.ndarray,
-        light              : np.ndarray,
-        neighbor_distances : np.ndarray,
-        neighbor_indices   : np.ndarray,
-    ) -> tuple[np.ndarray, np.ndarray]:
+    def extend_neighbors(self, positions: np.ndarray, light: np.ndarray, neighbor_distances: np.ndarray, neighbor_indices: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """Adds a neighbor row for the global node pointing to the brightest real sensors."""
         neighbor_count = neighbor_indices.shape[1] - 1
         global_index   = positions.shape[0] - 1

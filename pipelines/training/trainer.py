@@ -194,13 +194,7 @@ class OptimizerOverrideApplier:
         valid_fields     : Set of valid dataclass field names on ``optimizer_config``.
     """
 
-    def __init__(
-        self,
-        training_config : TrainingConfig,
-        model_config    : object,
-        explicit_paths  : Collection[str] | None,
-        logger          : Logger,
-    ) -> None:
+    def __init__(self, training_config: TrainingConfig, model_config: object, explicit_paths: Collection[str] | None, logger: Logger) -> None:
         """Bind optimizer configuration, model overrides, and explicit CLI path exclusions.
 
         Args:
@@ -281,13 +275,7 @@ class Trainer:
         val_losses   : Per-epoch validation losses (``nan`` on skipped epochs).
     """
 
-    def __init__(
-        self,
-        model           : torch.nn.Module,
-        stats           : NormalizationStats,
-        training_config : TrainingConfig,
-        run_metadata    : TrainingRunMetadata | LightweightRunContext,
-    ) -> None:
+    def __init__(self, model: torch.nn.Module, stats: NormalizationStats, training_config: TrainingConfig, run_metadata: TrainingRunMetadata | LightweightRunContext) -> None:
         """Configure device, training components, state trackers, and model summary logging.
 
         Args:
@@ -426,12 +414,7 @@ class Trainer:
 
         return start_epoch
 
-    def run_epoch(
-        self,
-        train_loader : DataLoader | RepeatedBatchLoader,
-        val_loader   : DataLoader | RepeatedBatchLoader,
-        epoch        : int,
-    ) -> tuple[float, float, dict[str, float]]:
+    def run_epoch(self, train_loader: DataLoader | RepeatedBatchLoader, val_loader: DataLoader | RepeatedBatchLoader, epoch: int) -> tuple[float, float, dict[str, float]]:
         """Run one training epoch and, when scheduled, evaluate model weights on validation data.
 
         Args:
@@ -649,15 +632,7 @@ class Trainer:
         physical_targets     = self.stats.target.inverse_torch(targets, self.device)
         return physical_predictions - physical_targets
 
-    def _record_epoch(
-        self,
-        epoch             : int,
-        train_loss        : float,
-        validation_loss   : float,
-        coordinate_errors : Mapping[str, float],
-        live_monitor      : LiveMonitor,
-        loader_generator  : torch.Generator | None,
-    ) -> bool:
+    def _record_epoch(self, epoch: int, train_loss: float, validation_loss: float, coordinate_errors: Mapping[str, float], live_monitor: LiveMonitor, loader_generator: torch.Generator | None) -> bool:
         """Record epoch metrics, update checkpoint and early stopping, save state, and refresh monitor.
 
         Args:
@@ -792,11 +767,7 @@ class Trainer:
             "val_losses"      : self.val_losses,
         }
 
-    def train(
-        self,
-        train_loader : DataLoader | RepeatedBatchLoader,
-        val_loader   : DataLoader | RepeatedBatchLoader,
-    ) -> dict[str, Any]:
+    def train(self, train_loader: DataLoader | RepeatedBatchLoader, val_loader: DataLoader | RepeatedBatchLoader) -> dict[str, Any]:
         """Run the full multi-epoch training loop with resumption, monitoring, and finalization.
 
         Args:

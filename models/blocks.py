@@ -267,18 +267,7 @@ class Set2SetPool(nn.Module):
 class GPSLayer(nn.Module):
     """Single GPS block combining local GATv2 message passing and global self-attention."""
 
-    def __init__(
-        self,
-        hidden_dim        : int,
-        edge_dim          : int,
-        heads             : int,
-        dropout           : float,
-        attention_dropout : float,
-        ffn_ratio         : float,
-        drop_path         : float,
-        normalization     : str,
-        activation        : str,
-    ) -> None:
+    def __init__(self, hidden_dim: int, edge_dim: int, heads: int, dropout: float, attention_dropout: float, ffn_ratio: float, drop_path: float, normalization: str, activation: str) -> None:
         """Initialize local GATv2, global attention, fusion gate, FFN, and normalization submodules.
 
         Args:

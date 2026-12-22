@@ -114,14 +114,7 @@ class TrainingRunMetadata:
         tracker            : Metric ``Tracker`` writing into ``writer``.
     """
 
-    def __init__(
-        self,
-        training_config : TrainingConfig,
-        model_name      : str,
-        base_logdir     : Path | str,
-        run_name        : str | None    = None,
-        logger          : Logger | None = None,
-    ) -> None:
+    def __init__(self, training_config: TrainingConfig, model_name: str, base_logdir: Path | str, run_name: str | None = None, logger: Logger | None = None) -> None:
         """Create or resume the run directory and initialize logging and tracking.
 
         Args:

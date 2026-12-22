@@ -133,16 +133,7 @@ class GraphDataset(Dataset[Data]):
         epoch              : Shared-memory integer tracking the active training epoch across workers.
     """
 
-    def __init__(
-        self,
-        samples            : np.ndarray,
-        geometry_positions : np.ndarray,
-        light_matrix       : np.ndarray,
-        graph_builder      : Graph,
-        physics_config     : PhysicsConfig,
-        augmentation       : Augmentation | None       = None,
-        stats              : NormalizationStats | None = None,
-    ) -> None:
+    def __init__(self, samples: np.ndarray, geometry_positions: np.ndarray, light_matrix: np.ndarray, graph_builder: Graph, physics_config: PhysicsConfig, augmentation: Augmentation | None = None, stats: NormalizationStats | None = None) -> None:
         """Initializes the on-the-fly graph dataset."""
         self.samples            = samples
         self.geometry_positions = geometry_positions.astype(np.float32)
@@ -252,13 +243,7 @@ class StatsEstimator:
         dataset_config : Dataset configuration describing feature layout and target frame.
     """
 
-    def __init__(
-        self,
-        dataset        : GraphDataset | CachedGraphDataset | Sequence[Data],
-        sample_size    : int,
-        logger         : Logger,
-        dataset_config : DatasetConfig,
-    ) -> None:
+    def __init__(self, dataset: GraphDataset | CachedGraphDataset | Sequence[Data], sample_size: int, logger: Logger, dataset_config: DatasetConfig) -> None:
         """Initializes the normalization statistics estimator."""
         self.dataset        = dataset
         self.sample_size    = sample_size
@@ -312,12 +297,7 @@ class StatsEstimator:
             return FeatureGroupNormalizer.fit_isotropic(matrix)
         return FeatureGroupNormalizer.fit_axiswise(matrix)
 
-    def _align_spatial_frames(
-        self,
-        node_group   : FeatureGroupNormalizer,
-        graph_group  : FeatureGroupNormalizer,
-        target_group : FeatureGroupNormalizer,
-    ) -> None:
+    def _align_spatial_frames(self, node_group: FeatureGroupNormalizer, graph_group: FeatureGroupNormalizer, target_group: FeatureGroupNormalizer) -> None:
         """Tie spatial node and graph coordinate channels to the fitted target frame.
 
         Args:

@@ -95,13 +95,7 @@ class DatasetPipeline:
         raw_train_graphs     : Temporary unnormalized cached train graphs reused between stats fit and dataset build.
     """
 
-    def __init__(
-        self,
-        dataset_config  : DatasetConfig,
-        logger          : Logger,
-        stats           : NormalizationStats | None = None,
-        evaluation_mode : bool                      = False,
-    ) -> None:
+    def __init__(self, dataset_config: DatasetConfig, logger: Logger, stats: NormalizationStats | None = None, evaluation_mode: bool = False) -> None:
         """Initialize pipeline configuration, logger, optional stats, and empty state.
 
         Args:
@@ -342,18 +336,7 @@ class DatasetPipeline:
         return augmentation if augmentation.active else None
 
     @staticmethod
-    def _split_loader(
-        dataset            : GraphDataset | CachedGraphDataset,
-        batch_size         : int,
-        shuffle            : bool,
-        num_workers        : int,
-        pin_memory         : bool,
-        persistent_workers : bool,
-        prefetch_factor    : int,
-        seed               : int,
-        logger             : Logger | None,
-        split_name         : str,
-    ) -> GraphDataLoader:
+    def _split_loader(dataset: GraphDataset | CachedGraphDataset, batch_size: int, shuffle: bool, num_workers: int, pin_memory: bool, persistent_workers: bool, prefetch_factor: int, seed: int, logger: Logger | None, split_name: str) -> GraphDataLoader:
         """Constructs one reproducible PyTorch Geometric ``DataLoader`` for a split."""
         workers        = DatasetPipeline._split_workers(dataset, num_workers, logger, split_name)
         persistent     = persistent_workers and workers > 0
@@ -373,16 +356,7 @@ class DatasetPipeline:
         return 0
 
     @staticmethod
-    def build_loaders(
-        datasets           : Mapping[str, GraphDataset | CachedGraphDataset],
-        batch_size         : int,
-        num_workers        : int           = 0,
-        pin_memory         : bool          = False,
-        persistent_workers : bool          = False,
-        prefetch_factor    : int           = _PipelineDefaults.prefetch_factor,
-        seed               : int           = 0,
-        logger             : Logger | None = None,
-    ) -> tuple[GraphDataLoader, GraphDataLoader, GraphDataLoader]:
+    def build_loaders(datasets: Mapping[str, GraphDataset | CachedGraphDataset], batch_size: int, num_workers: int = 0, pin_memory: bool = False, persistent_workers: bool = False, prefetch_factor: int = _PipelineDefaults.prefetch_factor, seed: int = 0, logger: Logger | None = None) -> tuple[GraphDataLoader, GraphDataLoader, GraphDataLoader]:
         """Builds train, validation, and test PyTorch Geometric data loaders.
 
         Args:
@@ -446,12 +420,7 @@ class DatasetPipeline:
             return None
         return DegreeHistogramEstimator(dataset, self.config.data.stats_sample_size, self.logger).fit()
 
-    def resolve_model_overrides(
-        self,
-        model_name      : str,
-        model_overrides : Mapping[str, object],
-        train_dataset   : GraphDataset | CachedGraphDataset,
-    ) -> dict[str, object]:
+    def resolve_model_overrides(self, model_name: str, model_overrides: Mapping[str, object], train_dataset: GraphDataset | CachedGraphDataset) -> dict[str, object]:
         """Populates feature dimensions, detector clamp bounds, and PNA degree histogram overrides.
 
         Args:
@@ -470,12 +439,7 @@ class DatasetPipeline:
 
         return {**overrides, _ModelOverrideKeys.degree_histogram: degree_histogram}
 
-    def base_ids_for_indices(
-        self,
-        train_indices      : np.ndarray | Sequence[int],
-        validation_indices : np.ndarray | Sequence[int],
-        test_indices       : np.ndarray | Sequence[int],
-    ) -> dict[str, list[int]]:
+    def base_ids_for_indices(self, train_indices: np.ndarray | Sequence[int], validation_indices: np.ndarray | Sequence[int], test_indices: np.ndarray | Sequence[int]) -> dict[str, list[int]]:
         """Resolves unique base event IDs corresponding to sample index arrays for each split."""
         sample_base_ids = self.samples[:, SampleColumns.base_event_id].astype(np.int64)
         return {
@@ -502,12 +466,7 @@ class DatasetPipeline:
             raise KeyError(f"Unknown split name(s) {unknown}. Expected any of {DatasetSplits.names}.")
         return tuple(split_names)
 
-    def run_with_indices(
-        self,
-        train_indices      : np.ndarray | Sequence[int],
-        validation_indices : np.ndarray | Sequence[int],
-        test_indices       : np.ndarray | Sequence[int],
-    ) -> tuple[dict[str, GraphDataset | CachedGraphDataset], NormalizationStats]:
+    def run_with_indices(self, train_indices: np.ndarray | Sequence[int], validation_indices: np.ndarray | Sequence[int], test_indices: np.ndarray | Sequence[int]) -> tuple[dict[str, GraphDataset | CachedGraphDataset], NormalizationStats]:
         """Builds fold datasets and fits fresh normalization statistics from explicit sample indices.
 
         Args:
@@ -559,11 +518,7 @@ class DatasetPipeline:
         if not (train_ids <= expected_train and val_ids <= expected_val and test_ids <= expected_test):
             raise ValueError("Persisted split_base_ids do not match the expected masks for the active split configuration.")
 
-    def run_with_base_ids(
-        self,
-        split_base_ids : Mapping[str, Sequence[int]],
-        split_names    : Sequence[str] | None = None,
-    ) -> tuple[dict[str, GraphDataset | CachedGraphDataset], NormalizationStats]:
+    def run_with_base_ids(self, split_base_ids: Mapping[str, Sequence[int]], split_names: Sequence[str] | None = None) -> tuple[dict[str, GraphDataset | CachedGraphDataset], NormalizationStats]:
         """Rebuilds selected dataset splits from a persisted base-event split mapping.
 
         Args:

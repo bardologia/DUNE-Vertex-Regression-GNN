@@ -17,25 +17,7 @@ from tools.monitoring.logger import Logger
 class LoaderTuner:
     """Selects optimal num_workers, prefetch_factor, and pin_memory for a fixed batch size."""
 
-    def __init__(
-        self,
-        dataset            : Dataset[object],
-        model              : nn.Module,
-        to_model_input     : Callable[[object, torch.device], object],
-        forward_loss       : Callable[[nn.Module, object], torch.Tensor],
-        device             : torch.device,
-        logger             : Logger,
-        warmup_batches     : int,
-        timed_batches      : int,
-        worker_counts      : Sequence[int],
-        prefetch_factors   : Sequence[int],
-        data_wait_target   : float,
-        use_amp            : bool       = False,
-        seed               : int        = 0,
-        gpu_index          : int | None = None,
-        cpu_threads        : int | None = None,
-        reference_prefetch : int        = LoaderTuningSettings.reference_prefetch,
-    ) -> None:
+    def __init__(self, dataset: Dataset[object], model: nn.Module, to_model_input: Callable[[object, torch.device], object], forward_loss: Callable[[nn.Module, object], torch.Tensor], device: torch.device, logger: Logger, warmup_batches: int, timed_batches: int, worker_counts: Sequence[int], prefetch_factors: Sequence[int], data_wait_target: float, use_amp: bool = False, seed: int = 0, gpu_index: int | None = None, cpu_threads: int | None = None, reference_prefetch: int = LoaderTuningSettings.reference_prefetch) -> None:
         """Initialize the two-stage DataLoader tuner.
 
         Args:

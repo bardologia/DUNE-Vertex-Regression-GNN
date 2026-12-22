@@ -144,20 +144,7 @@ class GpuUtilizationSampler:
 class GpuFeedBenchmark:
     """Measures DataLoader feed rate, GPU compute ceiling, and end-to-end throughput."""
 
-    def __init__(
-        self,
-        dataset        : Dataset[object],
-        model          : nn.Module,
-        to_model_input : Callable[[object, torch.device], object],
-        forward_loss   : Callable[[nn.Module, object], torch.Tensor],
-        device         : torch.device,
-        warmup_batches : int,
-        timed_batches  : int,
-        use_amp        : bool       = False,
-        seed           : int        = 0,
-        gpu_index      : int | None = None,
-        cpu_threads    : int | None = None,
-    ) -> None:
+    def __init__(self, dataset: Dataset[object], model: nn.Module, to_model_input: Callable[[object, torch.device], object], forward_loss: Callable[[nn.Module, object], torch.Tensor], device: torch.device, warmup_batches: int, timed_batches: int, use_amp: bool = False, seed: int = 0, gpu_index: int | None = None, cpu_threads: int | None = None) -> None:
         """Initialize the feed benchmark with model, dataset, and timing parameters.
 
         Args:

@@ -45,12 +45,7 @@ class TrainingPipeline:
         explicit_paths  : Dotted config paths explicitly passed on the CLI.
     """
 
-    def __init__(
-        self,
-        entry_config   : TrainEntryConfig,
-        logger         : Logger | None          = None,
-        explicit_paths : Collection[str] | None = None,
-    ) -> None:
+    def __init__(self, entry_config: TrainEntryConfig, logger: Logger | None = None, explicit_paths: Collection[str] | None = None) -> None:
         """Store entry configuration, optional logger, and explicit CLI override paths.
 
         Args:

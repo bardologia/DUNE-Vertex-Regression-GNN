@@ -81,13 +81,7 @@ class OverfitCheck:
         rng                : RNG snapshot restored once the gate finishes, or ``None`` if disabled.
     """
 
-    def __init__(
-        self,
-        config             : OverfitCheckConfig,
-        run_directory      : Path | str,
-        metadata_directory : Path | str,
-        logger             : Logger,
-    ) -> None:
+    def __init__(self, config: OverfitCheckConfig, run_directory: Path | str, metadata_directory: Path | str, logger: Logger) -> None:
         """Initialize the overfit gate and capture RNG state when enabled.
 
         Args:

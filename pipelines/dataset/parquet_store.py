@@ -170,12 +170,7 @@ class ParquetDatasetWriter:
 
         return source_path.name, sensor_x, sensor_y, sensor_z, light_vector
 
-    def _deduplicate_events(
-        self,
-        source_names : Sequence[str],
-        target_array : np.ndarray,
-        light_matrix : np.ndarray,
-    ) -> tuple[list[str], np.ndarray, np.ndarray]:
+    def _deduplicate_events(self, source_names: Sequence[str], target_array: np.ndarray, light_matrix: np.ndarray) -> tuple[list[str], np.ndarray, np.ndarray]:
         """Drops duplicate raw events sharing identical rounded vertices and photon counts.
 
         Args:
@@ -242,14 +237,7 @@ class ParquetDatasetWriter:
         self.logger.subsection(f"Octant index: {len(target_array)} events expanded to {len(octant_rows)} full-volume events")
         return octant_rows
 
-    def write_parquet(
-        self,
-        geometry_frame : pd.DataFrame,
-        source_names   : Sequence[str],
-        target_array   : np.ndarray,
-        light_matrix   : np.ndarray,
-        octant_rows    : Sequence[tuple[int, str, int, int, int, float, float, float]],
-    ) -> None:
+    def write_parquet(self, geometry_frame: pd.DataFrame, source_names: Sequence[str], target_array: np.ndarray, light_matrix: np.ndarray, octant_rows: Sequence[tuple[int, str, int, int, int, float, float, float]]) -> None:
         """Writes the geometry, events, and octants Arrow tables to compressed Parquet files.
 
         Args:

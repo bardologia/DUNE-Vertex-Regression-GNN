@@ -104,13 +104,7 @@ class CrossValidationReport:
 
         return aggregate
 
-    def _write_json(
-        self,
-        fold_records       : Sequence[Mapping[str, Any]],
-        aggregate          : Mapping[str, Mapping[str, float]],
-        aggregate_interior : Mapping[str, Mapping[str, float]],
-        aggregate_boundary : Mapping[str, Mapping[str, float]],
-    ) -> Path:
+    def _write_json(self, fold_records: Sequence[Mapping[str, Any]], aggregate: Mapping[str, Mapping[str, float]], aggregate_interior: Mapping[str, Mapping[str, float]], aggregate_boundary: Mapping[str, Mapping[str, float]]) -> Path:
         """Serialize fold records and overall/regime aggregate statistics to ``cross_validation_metrics.json``."""
         payload = {
             "n_folds"            : self.config.n_folds,
@@ -125,13 +119,7 @@ class CrossValidationReport:
         metrics_path.write_text(json.dumps(payload, indent=IoNames.json_indent), encoding=_CrossValidationConstants.text_encoding)
         return metrics_path
 
-    def _build_markdown(
-        self,
-        fold_records       : Sequence[Mapping[str, Any]],
-        aggregate          : Mapping[str, Mapping[str, float]],
-        aggregate_interior : Mapping[str, Mapping[str, float]],
-        aggregate_boundary : Mapping[str, Mapping[str, float]],
-    ) -> Path:
+    def _build_markdown(self, fold_records: Sequence[Mapping[str, Any]], aggregate: Mapping[str, Mapping[str, float]], aggregate_interior: Mapping[str, Mapping[str, float]], aggregate_boundary: Mapping[str, Mapping[str, float]]) -> Path:
         """Render per-fold, extrapolated-plane, and regime-separated aggregate tables into ``cross_validation_report.md``.
 
         Args:
@@ -206,12 +194,7 @@ class CrossValidationReport:
 
         return table
 
-    def _log_summary(
-        self,
-        aggregate          : Mapping[str, Mapping[str, float]],
-        aggregate_interior : Mapping[str, Mapping[str, float]],
-        aggregate_boundary : Mapping[str, Mapping[str, float]],
-    ) -> None:
+    def _log_summary(self, aggregate: Mapping[str, Mapping[str, float]], aggregate_interior: Mapping[str, Mapping[str, float]], aggregate_boundary: Mapping[str, Mapping[str, float]]) -> None:
         """Emit interior, boundary, and all-fold aggregate metric tables to the logger."""
         self._log_aggregate_table("Cross-Validation Aggregate (interior folds)", aggregate_interior)
         self._log_aggregate_table("Cross-Validation Aggregate (boundary folds)", aggregate_boundary)
@@ -272,12 +255,7 @@ class CrossValidationPipeline:
         explicit_paths   : Dotted CLI config paths preserved over model defaults.
     """
 
-    def __init__(
-        self,
-        entry_config   : CrossValidationEntryConfig,
-        logger         : Logger | None          = None,
-        explicit_paths : Collection[str] | None = None,
-    ) -> None:
+    def __init__(self, entry_config: CrossValidationEntryConfig, logger: Logger | None = None, explicit_paths: Collection[str] | None = None) -> None:
         """Store entry configuration, optional logger, and explicit CLI override paths.
 
         Args:
@@ -331,11 +309,7 @@ class CrossValidationPipeline:
 
         self.logger.subsection(f"Samples: {len(self.samples)} | Base events: {len(present_base_ids)} | Folds: {len(self.folds)}")
 
-    def _expand_event_folds(
-        self,
-        present_base_ids : np.ndarray,
-        event_folds      : Sequence[tuple[np.ndarray, np.ndarray, np.ndarray]],
-    ) -> list[tuple[np.ndarray, np.ndarray, np.ndarray]]:
+    def _expand_event_folds(self, present_base_ids: np.ndarray, event_folds: Sequence[tuple[np.ndarray, np.ndarray, np.ndarray]]) -> list[tuple[np.ndarray, np.ndarray, np.ndarray]]:
         """Map base-event fold splits onto sample row indices across octant augmentations.
 
         Args:
@@ -363,13 +337,7 @@ class CrossValidationPipeline:
             self.logger.section(f"[Fold {fold_index + 1}/{self.cross_validation.n_folds}]")
             self.fold_records.append(self._train_fold(fold_index, train_indices, validation_indices, test_indices))
 
-    def _train_fold(
-        self,
-        fold_index         : int,
-        train_indices      : np.ndarray,
-        validation_indices : np.ndarray,
-        test_indices       : np.ndarray,
-    ) -> dict[str, Any]:
+    def _train_fold(self, fold_index: int, train_indices: np.ndarray, validation_indices: np.ndarray, test_indices: np.ndarray) -> dict[str, Any]:
         """Train a fresh model on one fold and evaluate its best checkpoint on held-out test data.
 
         Args:
@@ -438,14 +406,7 @@ class CrossValidationPipeline:
         entry.training        = training_config
         return entry
 
-    def _evaluate_fold(
-        self,
-        model           : torch.nn.Module,
-        run_metadata    : TrainingRunMetadata,
-        stats           : NormalizationStats,
-        test_loader     : DataLoader,
-        training_config : TrainingConfig,
-    ) -> dict[str, Any]:
+    def _evaluate_fold(self, model: torch.nn.Module, run_metadata: TrainingRunMetadata, stats: NormalizationStats, test_loader: DataLoader, training_config: TrainingConfig) -> dict[str, Any]:
         """Load the fold's best checkpoint and compute held-out test metrics."""
         device          = training_config.loop.device if torch.cuda.is_available() else _CrossValidationConstants.cpu_device
         checkpoint_path = run_metadata.checkpoint_path

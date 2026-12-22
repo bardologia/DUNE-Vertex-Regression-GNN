@@ -54,15 +54,7 @@ class TrainerFeed:
 class PretrainOrchestrator:
     """Coordinates enabled preflight probes, mutates loop config in place, and saves a JSON report."""
 
-    def __init__(
-        self,
-        pretrain_config : PretrainConfig,
-        training_config : TrainingLoopConfig,
-        build_context   : Callable[[], PretrainContext],
-        logger          : Logger,
-        label           : str | None        = None,
-        result_dir      : str | Path | None = None,
-    ) -> None:
+    def __init__(self, pretrain_config: PretrainConfig, training_config: TrainingLoopConfig, build_context: Callable[[], PretrainContext], logger: Logger, label: str | None = None, result_dir: str | Path | None = None) -> None:
         """Initialize the preflight orchestrator.
 
         Args:

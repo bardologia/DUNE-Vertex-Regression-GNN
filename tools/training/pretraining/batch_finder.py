@@ -100,17 +100,7 @@ class TrainStepMemoryProbe:
 class BatchSizeFinder:
     """Finds the largest power-of-two batch size fitting within a specified VRAM budget."""
 
-    def __init__(
-        self,
-        trial_step : Callable[[int], float],
-        budget_gb  : float,
-        ceiling    : int,
-        device     : torch.device,
-        logger     : Logger,
-        model_name : str | None                = None,
-        context_gb : float                     = 0.0,
-        on_oom     : Callable[[], None] | None = None,
-    ) -> None:
+    def __init__(self, trial_step: Callable[[int], float], budget_gb: float, ceiling: int, device: torch.device, logger: Logger, model_name: str | None = None, context_gb: float = 0.0, on_oom: Callable[[], None] | None = None) -> None:
         """Initialize the batch-size search harness.
 
         Args:

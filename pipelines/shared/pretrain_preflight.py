@@ -34,14 +34,7 @@ class PretrainPreflight:
         label         : Optional human-readable model label for reports.
     """
 
-    def __init__(
-        self,
-        pretrain_config : PretrainConfig,
-        loop_config     : TrainingLoopConfig,
-        build_trainer   : Callable[[Logger], tuple[Any, object, torch.nn.Module]],
-        run_directory   : Path | str,
-        label           : str | None = None,
-    ) -> None:
+    def __init__(self, pretrain_config: PretrainConfig, loop_config: TrainingLoopConfig, build_trainer: Callable[[Logger], tuple[Any, object, torch.nn.Module]], run_directory: Path | str, label: str | None = None) -> None:
         """Initialize the preflight runner.
 
         Args:
